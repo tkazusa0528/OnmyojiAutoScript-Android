@@ -19,6 +19,7 @@ import shlex
 import socket
 import threading
 import time
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -42,6 +43,10 @@ OASAOS_FRAME_TIMEOUT = 5
 OASAOS_FRAME_RETRY_SECONDS = 30
 # 特权桥断连重连退避（真机拉起大型游戏时系统可能短暂重绑特权服务，需留出 ~7s 自愈窗口）
 OASAOS_BRIDGE_RETRY_DELAYS = (0.0, 0.5, 1.0, 2.0, 3.0)
+
+# 类级设备锁的获取上限：仅在持锁线程异常卡顿时，把无限等待变成有界错误。
+# 取值高于 TCP 通道最坏 2 次 × 60s 重试预算，避免正常慢调用被误判。
+OASAOS_LOCK_TIMEOUT = 130.0
 
 
 class OasaosBridgeError(Exception):
@@ -222,8 +227,20 @@ class Oasaos:
         sock.settimeout(60)
         return sock
 
+    @classmethod
+    @contextmanager
+    def _oasaos_locked(cls):
+        # RLock 同线程可重入；获取超时即抛错，杜绝事件/工作线程在锁上永久睡眠。
+        if not cls._oasaos_lock.acquire(timeout=OASAOS_LOCK_TIMEOUT):
+            raise ScriptError(
+                f'Oasaos device lock busy after {OASAOS_LOCK_TIMEOUT:.0f}s')
+        try:
+            yield
+        finally:
+            cls._oasaos_lock.release()
+
     def _oasaos_call(self, payload: dict) -> dict:
-        with self._oasaos_lock:
+        with self._oasaos_locked():
             return self._oasaos_call_locked(payload)
 
     def _oasaos_call_locked(self, payload: dict) -> dict:
@@ -291,7 +308,7 @@ class Oasaos:
     # ---------------------------------------------------------------- 截图 / 触控
 
     def screenshot_oasaos(self) -> np.ndarray:
-        with self._oasaos_lock:
+        with self._oasaos_locked():
             client = self.oasaos_shared_frame
             if client is not None and time.monotonic() >= self._oasaos_frame_retry_at:
                 try:
