@@ -39,7 +39,7 @@ DEPLOY_TEMPLATE = ROOT / 'deploy/template'
 STATE_FILE = 'oas-update-state.json'
 COMMIT_FILE = 'OAS_SOURCE_COMMIT'
 
-DEFAULT_REPO = 'https://github.com/tkazusa0528/OnmyojiAutoScript'
+DEFAULT_REPO = 'https://github.com/tkazusa0528/OnmyojiAutoScript-Android'
 DEFAULT_BRANCH = 'self'
 
 # rootfs 入口进程认这个退出码，收到就重新拉起 WebUI
@@ -135,9 +135,17 @@ def _truthy(value) -> bool:
 def load_config() -> dict:
     """当前的更新源；没配置过就是默认的公开仓库与 OASA 分支。"""
     data = _deploy_read()
+    repo = str(data.get('Repository') or DEFAULT_REPO)
+    branch = str(data.get('Branch') or DEFAULT_BRANCH)
+    # 旧版 self 配置指向现由桌面版使用的地址，保留其他自定义源。
+    if branch == 'self' and repo.rstrip('/') in (
+        'https://github.com/tkazusa0528/OnmyojiAutoScript',
+        'https://github.com/tkazusa0528/OnmyojiAutoScript.git',
+    ):
+        repo = DEFAULT_REPO
     return {
-        'repo': str(data.get('Repository') or DEFAULT_REPO),
-        'branch': str(data.get('Branch') or DEFAULT_BRANCH),
+        'repo': repo,
+        'branch': branch,
         'keepLocalChanges': _truthy(data.get('KeepLocalChanges')),
     }
 
