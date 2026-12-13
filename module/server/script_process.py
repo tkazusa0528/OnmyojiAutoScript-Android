@@ -3,6 +3,7 @@
 # 脚本进程
 # github https://github.com/runhey
 import multiprocessing
+import sys
 from asyncio import QueueEmpty, CancelledError, sleep, to_thread
 from enum import Enum
 from queue import Empty as ProcessQueueEmpty
@@ -168,6 +169,11 @@ class ScriptProcess(ScriptWSManager):
 
 
 def func(config: str, state_queue: multiprocessing.Queue, log_pipe_in) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8')
+        except (AttributeError, ValueError, OSError):
+            pass
 
     def start_log() -> None:
         try:
