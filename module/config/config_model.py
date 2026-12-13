@@ -420,9 +420,11 @@ class ConfigModel(ConfigBase):
                     if enum_values:
                         item["type"] = "multi_enum"
                         item["enumEnum"] = enum_values
-                # if 'allOf' in value:
-                #     enum_key = re.search(r"/([^/]+)$", value['allOf'][0]['$ref']).group(1)
-                #     item["enumEnum"] = definitions[enum_key]["enum"]
+                elif 'allOf' in value and value['allOf'] and '$ref' in value['allOf'][0]:
+                    enum_key = re.search(r"/([^/]+)$", value['allOf'][0]['$ref']).group(1)
+                    item["enumEnum"] = definitions[enum_key]["enum"]
+                elif 'enum' in value:
+                    item["enumEnum"] = value["enum"]
                 result.append(item)
             return result
 
