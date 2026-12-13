@@ -349,6 +349,10 @@ class ConfigManager:
         if task_key not in config_data:
             raise ConfigNotFoundError(f'Task not found in config: {task_key}')
 
+        if task_key == 'dokan':
+            validated_task_value['welfare_progress'] = copy.deepcopy(
+                config_data[task_key].get('welfare_progress', {})
+            )
         new_config_data = copy.deepcopy(config_data)
         new_config_data[task_key] = validated_task_value
         ConfigManager._validate_config_model(name, new_config_data)
@@ -399,6 +403,9 @@ class ConfigManager:
         if not isinstance(data, dict):
             raise ConfigJsonError("Config JSON root must be an object")
 
+        data = copy.deepcopy(data)
+        if isinstance(data.get('dokan'), dict):
+            data['dokan'].pop('welfare_progress', None)
         ConfigManager._validate_config_model(name, data)
         write_file(file_path, data)
         logger.info(f'import config {name} to {file_path}')
@@ -419,6 +426,8 @@ class ConfigManager:
             raise ConfigJsonError(f'Config JSON parse failed: {e}') from e
         if not isinstance(data, dict):
             raise ConfigJsonError("Config JSON root must be an object")
+        if isinstance(data.get('dokan'), dict):
+            data['dokan'].pop('welfare_progress', None)
         return name, data
 
     @staticmethod
@@ -521,6 +530,8 @@ class ConfigManager:
         with open(template_path, 'r', encoding='utf-8') as f:
             data = json.loads(f.read())
         # 顶层 config_name 同步成文件名（模板里是占位值）；运行时 ConfigModel 也会再覆盖一次。
+        if isinstance(data.get('dokan'), dict):
+            data['dokan'].pop('welfare_progress', None)
         data['config_name'] = file
         # OAS-Android：新配置默认走 oasaos 特权桥（手机）。模板里的 auto/minitouch 是 PC
         # 模拟器的默认值，在 proot 里没有可扫描的 adb 设备，会识别不到设备。包名先放 auto，

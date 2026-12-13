@@ -11,7 +11,7 @@ class AppControl(Adb, Uiautomator2):
     hierarchy: etree._Element
     _app_u2_family = ['uiautomator2', 'minitouch', 'scrcpy']
 
-    def app_is_alive(self, package_name=None) -> bool:
+    def app_is_alive(self, package_name=None, *, strict=False) -> bool:
         """
         判断目标应用进程是否仍然存活，不要求当前位于前台。
 
@@ -22,7 +22,7 @@ class AppControl(Adb, Uiautomator2):
         if self.is_desktop:
             return self.desktop_window_exists()
         if getattr(self.config.script.device, 'screenshot_method', '') == 'oasaos':
-            return self.app_is_alive_oasaos(package_name)
+            return self.app_is_alive_oasaos(package_name, strict=strict)
 
         if not package_name:
             package_name = self.package
@@ -30,6 +30,8 @@ class AppControl(Adb, Uiautomator2):
         try:
             result = self.adb_shell(['pidof', package_name])
         except Exception as e:
+            if strict:
+                raise
             logger.info(f'Check app alive by pidof failed: {e}')
             return False
 

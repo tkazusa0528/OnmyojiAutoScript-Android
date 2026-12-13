@@ -454,7 +454,24 @@ class Script:
         获取下一个任务的名字, 大驼峰。
         :return:
         """
+        from tasks.Dokan.welfare_checkpoint import pending_welfare, welfare_task_enabled
+        from tasks.Dokan.welfare_checkpoint import reset_stale_welfare
+
         while True:
+            reset_stale_welfare(self.config)
+            if pending_welfare(self.config):
+                if welfare_task_enabled(self.config):
+                    from module.config.config import Function
+                    self.config.task = Function('dokan', self.config.dokan.model_dump())
+                    logger.info('Pending welfare-guild Dokan checkpoint detected, prioritize task `Dokan`')
+                    self.idle_failure_count = 0
+                    return 'Dokan'
+                if not getattr(self, '_welfare_pause_warned', False):
+                    logger.warning(
+                        'Pending welfare-guild Dokan checkpoint ignored because the Dokan scheduler is disabled; '
+                        'enable Dokan to resume it, or clear dokan.welfare_progress to drop it'
+                    )
+                    self._welfare_pause_warned = True
             cooperation = self.__dict__.get('_cooperation')
             wake_task = cooperation.wake_next(self.config) if cooperation is not None else None
             task = self.config.get_next()
@@ -564,7 +581,12 @@ class Script:
             if command in BATTLE_TASKS and command not in ('MetaDemon', 'MetaDemonTicket'):
                 prepare_task_cooperation(self.config, command)
             try:
-                self.device.screenshot()
+                # 福利寮离线倒计时期间虚拟屏没有游戏画面，预截图会触发错误重启。
+                offline = command == 'Dokan' and self.config.dokan.dokan_config.welfare_guild and self.config.dokan.welfare_progress.stage in (
+                    'closing', 'waiting', 'login'
+                )
+                if not offline:
+                    self.device.screenshot()
             except GameNotRunningError:
                 # 桌面版窗口不在时预截图必抛；Restart 的职责就是拉起客户端，
                 # 不能让它被这层拦住（实测恢复循环里 Restart 永远跑不到）

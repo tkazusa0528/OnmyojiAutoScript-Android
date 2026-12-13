@@ -28,6 +28,9 @@ class ConfigWatcher:
         mtime = datetime.fromtimestamp(timestamp).replace(microsecond=0)
         return mtime
 
+    def get_mtime_ns(self) -> int:
+        return os.stat(filepath_config(self.config_name)).st_mtime_ns
+
     def should_reload(self) -> bool:
         """
         Returns:

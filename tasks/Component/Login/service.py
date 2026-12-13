@@ -26,7 +26,9 @@ class LoginService(
         self.character = self.config.restart.login_character_config.character
         self.O_LOGIN_SPECIFIC_SERVE.keyword = self.character
 
-    def _app_handle_login(self) -> bool:
+    battle_resume_prompt = False
+
+    def _app_handle_login(self, preserve_battle: bool = False) -> bool:
         """
         最终是在庭院界面
         :return:
@@ -73,6 +75,12 @@ class LoginService(
             # 截图与窗口枚举有竞态，截图后再查一次，避免刚出现的 MPay 进入图像识别
             if handle_desktop_login_popup():
                 continue
+            if preserve_battle and self.appear(self.I_CANCEL_BATTLE):
+                # 只在福利寮续战时确认，普通登录仍按原逻辑取消。
+                if not self.appear_then_click(self.I_UI_CONFIRM):
+                    raise RequestHumanTakeover('检测到续战提示，但未能确认继续按钮')
+                self.battle_resume_prompt = True
+                return True
             if self.appear_then_click(
                 self.I_UI_CANCEL,
                 interval=0.8,
@@ -205,17 +213,20 @@ class LoginService(
             )):
                 return login_success
 
-    def app_handle_login(self) -> bool:
+    def app_handle_login(self, preserve_battle: bool = False) -> bool:
+        self.battle_resume_prompt = False
         self.device.stuck_record_clear()
         self.device.click_record_clear()
         try:
-            self._app_handle_login()
+            self._app_handle_login(preserve_battle=preserve_battle)
             # 桌面：登录成功后标记登录态，app_is_running 才会判定为已在游戏中
             if self.device.is_desktop:
                 self.device.desktop_mark_logged_in()
             return True
         except (GameTooManyClickError, GameStuckError) as e:
             logger.warning(e)
+            if preserve_battle:
+                raise RequestHumanTakeover('福利寮重登中断，请核对战斗状态') from e
             self.device.app_stop()
             self.device.app_start()
 

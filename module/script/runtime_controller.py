@@ -330,7 +330,19 @@ class ScriptRuntimeController:
         Returns:
             ScriptRuntimeDecision: 当前轮次应继续执行、重新调度或中断。
         """
+        from module.config.utils import device_activity_key
+        from tasks.Dokan.welfare_checkpoint import pending_welfare, protect_other_sessions
+
+        protect_other_sessions(self.config.config_name, device_activity_key(self.config))
+        if task != 'Dokan' and self.config.dokan.welfare_progress.stage in ('closing', 'waiting', 'login'):
+            if pending_welfare(self.config):
+                raise RequestHumanTakeover('福利寮尚未完成离线等待或重登，请先恢复道馆任务')
         if task == 'Restart':
+            return ScriptRuntimeDecision.READY
+
+        if task == 'Dokan' and pending_welfare(self.config):
+            self._ensure_emulator_running('Wake emulator before resuming welfare Dokan checkpoint')
+            logger.info('Pending welfare-guild Dokan checkpoint active, skip auto Restart recovery')
             return ScriptRuntimeDecision.READY
 
         wait_decision = self._wait_for_server_update_window(f'task `{task}` preparation')

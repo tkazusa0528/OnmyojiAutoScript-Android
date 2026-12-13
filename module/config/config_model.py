@@ -477,6 +477,8 @@ class ConfigModel(ConfigBase):
         task = convert_to_underscore(task)
         group = convert_to_underscore(group)
         argument = convert_to_underscore(argument)
+        if task == 'dokan' and group == 'welfare_progress':
+            return False
         if entry and entry.type == 'AccountSwitch' and argument == 'last_complete_time':
             return False
 
@@ -555,6 +557,9 @@ class ConfigModel(ConfigBase):
     def copy_script_task(self, task_name: str, source_task: BaseModel) -> bool:
         model_task_name = convert_to_underscore(task_name)
         try:
+            if model_task_name == 'dokan':
+                source_task = source_task.model_copy(deep=True)
+                source_task.welfare_progress = self.dokan.welfare_progress.model_copy(deep=True)
             setattr(self, model_task_name, source_task)
             self.save()
             logger.info(f'Copy task {model_task_name} success')
@@ -566,6 +571,8 @@ class ConfigModel(ConfigBase):
     def copy_task_group(self, task_name: str, group_name: str, source_task: BaseModel) -> bool:
         model_task_name = convert_to_underscore(task_name)
         model_group_name = convert_to_underscore(group_name)
+        if model_task_name == 'dokan' and model_group_name == 'welfare_progress':
+            return False
         task_object = getattr(self, model_task_name, None)
         if not task_object:
             return False

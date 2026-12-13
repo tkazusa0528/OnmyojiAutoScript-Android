@@ -576,9 +576,20 @@ class Oasaos:
         package = package_name or self.package
         self.oasaos_shell_output(f'am force-stop {shlex.quote(package)}')
 
-    def app_is_alive_oasaos(self, package_name=None) -> bool:
+    def app_is_alive_oasaos(self, package_name=None, *, strict=False) -> bool:
         package = package_name or self.package
         resp = self.oasaos_shell(f'pidof {shlex.quote(package)}', timeout=10)
+        if strict:
+            # 仅 pidof 正常未命中表示进程已退出，桥接错误不能计入离线时间。
+            code = resp.get('code')
+            if code not in (0, 1) or resp.get('stderr', '').strip() or resp.get('error'):
+                raise RequestHumanTakeover('无法确认福利寮等待期间的游戏进程状态')
+            pids = resp.get('stdout', '').split()
+            if code == 1 and not pids and resp.get('ok') is False and 'stdout' in resp:
+                return False
+            if not resp.get('ok') or code != 0 or not pids or not all(pid.isdigit() for pid in pids):
+                raise RequestHumanTakeover('福利寮进程查询结果异常')
+            return True
         return bool(resp.get('ok') and resp.get('stdout', '').strip())
 
     def app_current_oasaos(self, timeout: float = 30) -> str:

@@ -336,5 +336,21 @@ def deep_pop(d, keys, default=None):
 
 
 
+def device_activity_key(config) -> str:
+    """
+    Build a normalized device identifier for cross-session / welfare-guild checks.
+    """
+    device = config.script.device
+    serial = str(getattr(device, 'serial', '') or '').strip()
+    if serial.startswith('localhost:'):
+        serial = '127.0.0.1:' + serial[len('localhost:'):]
+    package = getattr(device, 'package_name', '')
+    if hasattr(package, 'value'):
+        package = package.value
+    emulator_name = str(getattr(device, 'emulatorinfo_name', '') or '').strip()
+    emulator_path = str(getattr(device, 'emulatorinfo_path', '') or '').strip()
+    return '|'.join((serial, str(package or '').strip(), emulator_name, emulator_path))
+
+
 if __name__ == '__main__':
     print(parse_tomorrow_server("09:01:00"))

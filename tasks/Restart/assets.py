@@ -14,6 +14,7 @@ class RestartAssets:
 
 	# Image Rule Assets
 	# 点击勾玉 
+	I_CANCEL_BATTLE = RuleImage(roi_front=(471,395,129,55), roi_back=(367,227,545,296), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_cancel_battle.png")
 	I_HARVEST_JADE = RuleImage(roi_front=(732,489,34,33), roi_back=(177,358,973,234), threshold=0.8, method="Template matching", profile="High", file="./tasks/Restart/harvest/harvest_harvest_jade.png")
 	# 签到小图标 
 	I_HARVEST_SIGN = RuleImage(roi_front=(397,500,24,34), roi_back=(70,375,1085,184), threshold=0.8, method="Template matching", profile="High", file="./tasks/Restart/harvest/harvest_harvest_sign.png")

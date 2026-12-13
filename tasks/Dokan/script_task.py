@@ -20,20 +20,13 @@ from tasks.Component.SwitchSoul.switch_soul import SwitchSoul
 from tasks.Component.config_base import Time
 from tasks.Dokan.assets import DokanAssets
 from tasks.Dokan.config import Dokan
+from tasks.Dokan.exception import DokanFinishedError, DokanNotStartedError
 import tasks.Dokan.page as pages
 from tasks.GameUi.game_ui import GameUi
 
 
 def position_offset(src, offset: tuple):
     return src[0] + offset[0], src[1] + offset[1], src[2] + offset[2], src[3] + offset[3]
-
-
-class DokanFinishedError(Exception):
-    pass
-
-
-class DokanNotStartedError(Exception):
-    pass
 
 
 class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
@@ -122,6 +115,11 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
         pages.page_dokan_rank.connect(pages.page_dokan, pages.random_click, key="page_dokan_rank->page_dokan")
 
     def run(self):
+        if self.config.model.dokan.dokan_config.welfare_guild:
+            from tasks.Dokan.welfare_task import WelfareTask
+            runner = WelfareTask(self.config, self.device)
+            runner._battle_cooperation_prepared = getattr(self, '_battle_cooperation_prepared', False)
+            return runner.run()
         self.before_run()
         self.conf = self.config.model.dokan
         if self.conf.dokan_config.monday_to_thursday and datetime.now().weekday() >= 4:

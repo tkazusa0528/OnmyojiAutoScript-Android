@@ -1,4 +1,6 @@
 {
+  "welfare_guild": "Welfare Guild",
+  "welfare_guild_help": "Only challenge welfare guilds marked with the special icon and meeting the minimum member count (default 130, customizable via min_people_num). Requires name-based soul switching configured under Dokan Member Switch Soul.",
   "assistance_config": "Ghost King Assistance",
   "Log out": "Logout",
   "zh-CN": "简体中文",
