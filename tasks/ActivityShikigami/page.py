@@ -208,14 +208,19 @@ page_climb_main.connect(page_act, GlobalGameAssets.I_UI_BACK_YELLOW, key='climb_
 
 # 当期爬塔四种战斗页面。
 # 体力 / 百体由活动主页直达、返回也回活动主页；门票仍经由爬塔主页、返回爬塔主页。
-page_climb_ap = Page(ActivityShikigamiAssets.I_CLIMB_MODE_AP)
+# 同一判据也用于排除门票页，避免安卓体力页被更高优先级的门票页抢判。
+_climb_ap_marker = any_of(
+    ActivityShikigamiAssets.I_CLIMB_MODE_AP,
+    ActivityShikigamiAssets.I_CLIMB_MODE_AP_ANDROID,
+)
+page_climb_ap = Page(_climb_ap_marker)
 page_climb_ap.connect(page_act, GlobalGameAssets.I_UI_BACK_YELLOW, key='climb_ap->activity')
 
 # 门票页判据：出现门票页标题，且不同时处于体力界面。
 # 优先级高于活动主页：门票页上的关闭/签到同形图标不能再把页面抢判成 page_act。
 page_climb_pass = Page(all_of(
     ActivityShikigamiAssets.I_CHECK_BATTLE_PASS,
-    not_(ActivityShikigamiAssets.I_CLIMB_MODE_AP),
+    not_(_climb_ap_marker),
 ), priority=80)
 # 战斗结束回到中间页、再进门票页时可能先弹「获得奖励」全屏层，
 # 进入失败时先清掉奖励层；若是通用大号确认框（点确认才放行），点确认后由导航重试进入。

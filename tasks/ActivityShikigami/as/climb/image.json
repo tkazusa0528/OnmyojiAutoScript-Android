@@ -30,6 +30,16 @@
     "description": "活动爬塔标志"
   },
   {
+    "itemName": "climb_mode_ap_android",
+    "imageName": "as_climb_mode_ap_android.png",
+    "roiFront": "1110,662,140,31",
+    "roiBack": "1080,640,200,80",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "profile": "High",
+    "description": "安卓体力爬塔标志"
+  },
+  {
     "itemName": "climb_mode_ap",
     "imageName": "as_climb_mode_ap.png",
     "roiFront": "1088,541,140,31",

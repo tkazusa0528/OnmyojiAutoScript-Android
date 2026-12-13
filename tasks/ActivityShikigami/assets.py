@@ -30,6 +30,8 @@ class ActivityShikigamiAssets:
 	I_CLIMB_MODE_PASS = RuleImage(roi_front=(1135,598,22,27), roi_back=(1118,510,119,186), threshold=0.8, method="Template matching", profile="High", file="./tasks/ActivityShikigami/as/climb/as_climb_mode_pass.png")
 	# 体力爬塔标志 
 	I_CLIMB_MODE_AP = RuleImage(roi_front=(1088,541,140,31), roi_back=(1056,495,202,219), threshold=0.7, method="Template matching", profile="High", file="./tasks/ActivityShikigami/as/climb/as_climb_mode_ap.png")
+	# 安卓体力爬塔标志
+	I_CLIMB_MODE_AP_ANDROID = RuleImage(roi_front=(1110,662,140,31), roi_back=(1080,640,200,80), threshold=0.85, method="Template matching", profile="High", file="./tasks/ActivityShikigami/as/climb/as_climb_mode_ap_android.png")
 	# 切换按键 
 	I_CLIMB_MODE_SWITCH = RuleImage(roi_front=(1233,547,29,26), roi_back=(1174,511,104,82), threshold=0.8, method="Template matching", profile="High", file="./tasks/ActivityShikigami/as/climb/as_climb_mode_switch.png")
 	# 100体爬塔标志 
