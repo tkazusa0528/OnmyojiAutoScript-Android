@@ -13,6 +13,7 @@ from module.logger import logger
 from module.config.config import Config
 from module.server.script_process import ScriptProcess, ScriptState
 from module.server.config_manager import ConfigManager
+from module.server.schedule_payload import build_schedule_payload
 
 
 class MainManager(ConfigManager):
@@ -97,6 +98,15 @@ class MainManager(ConfigManager):
                 # 如果这个进程异常/运行中 那这个协程也应该存在
                 # logger.info(f'检测脚本的process: {name}')
                 if script_p.state == ScriptState.INACTIVE:
+                    # 脚本没在跑的时候，原本没有任何人推 schedule，OASX 概览就会
+                    # 一直停在旧状态（还会残留一个假的「运行中」任务）。
+                    # 这里每轮（3 秒）主动补推一次，队列中/等待中才能自动刷新。
+                    if script_p.active_connections:
+                        try:
+                            payload = build_schedule_payload(self.config_cache(name), running=False)
+                            await script_p.broadcast_state({"schedule": payload, "state": script_p.state})
+                        except Exception as e:
+                            logger.warning(f'[{name}] push schedule failed: {e}')
                     continue
                 coroutine_state_name = f'coroutine_state_{name}'
                 if coroutine_state_name not in tasks:

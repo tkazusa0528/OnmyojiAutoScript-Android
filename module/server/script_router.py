@@ -31,6 +31,7 @@ from module.server.config_manager import (
 from module.server.i18n import Addition
 from module.server.main_manager import mm
 from module.server.script_process import ScriptProcess, ScriptState
+from module.server.schedule_payload import build_schedule_payload
 from module.server.script_websocket import global_ws_manager
 from module.server.tool_process import tool_process
 
@@ -391,7 +392,9 @@ async def sync_next_run(script_name: str, task: str, target_dt: str):
     config.get_next()
     script_process = mm.script_process.get(script_name)
     if script_process is not None:
-        await script_process.broadcast_state({"schedule": config.get_schedule_data()})
+        await script_process.broadcast_state(
+            {"schedule": build_schedule_payload(config, running=script_process.state != ScriptState.INACTIVE)}
+        )
     return True
 
 
@@ -597,8 +600,7 @@ async def websocket_endpoint(websocket: WebSocket, script_name: str):
         # the next tool start/stop.
         await script_process.send_json(websocket, {"tool": tool_process.status()})
         config = mm.config_cache(script_name)
-        config.get_next()
-        schedule_data = config.get_schedule_data()
+        schedule_data = build_schedule_payload(config, running=script_process.state != ScriptState.INACTIVE)
         await script_process.send_json(websocket, {"schedule": schedule_data})
         log_ws_event(f"ws[{script_name}] connect response: {schedule_data}")
         while True:
@@ -610,8 +612,7 @@ async def websocket_endpoint(websocket: WebSocket, script_name: str):
                 log_ws_event(f"ws[{script_name}] response: {script_process.state}")
             elif data == 'get_schedule':
                 config = mm.config_cache(script_name)
-                config.get_next()
-                schedule_data = config.get_schedule_data()
+                schedule_data = build_schedule_payload(config, running=script_process.state != ScriptState.INACTIVE)
                 await script_process.broadcast_state({"schedule": schedule_data})
                 log_ws_event(f"ws[{script_name}] response: {schedule_data}")
             elif data == 'start':
