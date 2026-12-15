@@ -104,7 +104,9 @@ class MainManager(ConfigManager):
                     if script_p.active_connections:
                         try:
                             payload = build_schedule_payload(self.config_cache(name), running=False)
-                            await script_p.broadcast_state({"schedule": payload, "state": script_p.state})
+                            # 必须单独一帧 {"schedule": ...}：OASX 按消息顶层唯一的键分派，
+                            # 把 state 和 schedule 塞进同一帧会被客户端丢掉，界面就不刷新。
+                            await script_p.broadcast_state({"schedule": payload})
                         except Exception as e:
                             logger.warning(f'[{name}] push schedule failed: {e}')
                     continue
