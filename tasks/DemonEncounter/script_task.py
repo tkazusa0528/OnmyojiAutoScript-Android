@@ -274,6 +274,10 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
                 refresh_timer.reset()
                 sleep(2)
                 continue
+            # 没赶上准备按钮(如自动准备)时会直接到结算页, 不处理会一直等到卡死重启
+            if self.appear(self.I_DE_WIN) or self.appear(self.I_REWARD):
+                self.battle_wait(random_click_swipt_enable=False)
+                continue
             if self.appear(self.I_PREPARE_HIGHLIGHT) or self.appear(self.I_BATTLE_INFO):
                 if self.best_demon_enable:
                     general_battle_config = convert_to_general_battle_config(self.boss_type,
