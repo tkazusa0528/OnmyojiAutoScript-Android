@@ -465,23 +465,43 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
                 lambda: self.appear(self.I_JADE_50),
                 'box purchase'):
             return
+        timer = Timer(20).start()
+        pay_timer = Timer(4)
+        pay_count, bought = 0, False
         while 1:
             self.screenshot()
-            if not self.appear(self.I_MYSTERY_AMULET) and not (box_buy_config.box_buy_sushi and self.appear(self.I_SUSHI)):
-                if self.appear_then_click(self.I_DE_FIND, interval=2.5):
-                    break
-            # 默认购买蓝票
-            if self.appear(self.I_MYSTERY_AMULET):
-                logger.info('Buy a mystery amulet for 50 jade')
-                self.click(self.I_JADE_50)
+            if timer.reached():
+                raise GameStuckError('Box can not be closed')
+            # 获得奖励的弹窗里有同样的蓝票/体力图标，要先关掉弹窗，否则会被当成还没购买
+            if self.appear(self.I_UI_REWARD, threshold=0.6):
+                self.ui_reward_appear_click()
+                bought = True
                 continue
-            # 可选购买体力
-            if box_buy_config.box_buy_sushi and self.appear(self.I_SUSHI):
-                logger.info('Buy one hundred sushi for 50 jade')
-                self.click(self.I_JADE_50)
+            if self.appear(self.I_JADE_50):
+                item = None
+                if self.appear(self.I_MYSTERY_AMULET):
+                    # 默认购买蓝票
+                    item = 'a mystery amulet'
+                elif box_buy_config.box_buy_sushi and self.appear(self.I_SUSHI):
+                    # 可选购买体力
+                    item = 'one hundred sushi'
+                if item and not bought and pay_count < 3:
+                    if self.click(self.I_JADE_50, interval=3):
+                        logger.info(f'Buy {item} for 50 jade')
+                        pay_count += 1
+                        pay_timer.reset()
+                    continue
+                # 不需要购买，点别处收起宝箱
+                self.appear_then_click(self.I_DE_FIND, interval=2.5)
                 continue
+            # 付款后奖励弹窗可能晚一点出现
+            if pay_count and not bought and not pay_timer.reached():
+                continue
+            if self.appear(self.I_DE_LOCATION):
+                break
         # 跳过购买后必须确认弹窗已关闭，残留弹窗会挡住后面的逢魔极/集结入口
-        self._close_box_popup()
+        if self.appear(self.I_JADE_50):
+            self._close_box_popup()
 
     def _close_box_popup(self, timeout=5):
         """确认宝箱购买弹窗已关闭；未关闭则继续点弹窗外侧直到关掉或超时。"""
