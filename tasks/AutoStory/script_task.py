@@ -17,6 +17,15 @@ class _StoryFinished(Exception):
     """识别到庭院主界面，正常结束当前辅助流程。"""
 
 
+def handle_startup_popup(task) -> bool:
+    """处理新号开局或功能解锁时的红叉弹窗。"""
+    if task.appear(AutoStoryAssets.I_NEW_ONMYOJI_RED_CLOSE):
+        task.device.click_record_clear()
+        if task.appear_then_click(AutoStoryAssets.I_NEW_ONMYOJI_RED_CLOSE, interval=0.4):
+            return True
+    return False
+
+
 class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
     conf: AutoStory
 
@@ -28,10 +37,8 @@ class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
                 time.sleep(0.4)
                 continue
             if getattr(self, '_story_monitor_enabled', False):
-                if self.appear(self.I_NEW_ONMYOJI_RED_CLOSE):
-                    self.device.click_record_clear()
-                    if self.appear_then_click(self.I_NEW_ONMYOJI_RED_CLOSE, interval=0.4):
-                        continue
+                if handle_startup_popup(self):
+                    continue
                 self._check_story_finished()
             return result
 
@@ -194,6 +201,7 @@ class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
     def _reset_story_idle(self) -> None:
         self._story_idle_since = time.monotonic()
         self._story_walk_at = None
+        self._story_walk_steps = 0
 
     def _handle_story_idle(self) -> None:
         now = time.monotonic()
@@ -210,9 +218,23 @@ class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
             return
         if self._story_walk_at is not None and now < self._story_walk_at:
             return
-        direction = random.choice((self.C_STORY_WALK_LEFT, self.C_STORY_WALK_RIGHT))
-        self.click(direction, interval=0.4)
-        self._story_walk_at = now + random.uniform(2, 4)
+        steps = getattr(self, '_story_walk_steps', 0)
+        phase = steps % 12
+        if phase in (0, 6):
+            from module.atom.click import RuleClick
+            edge_x = 1245 if phase == 0 else 35
+            edge_click = RuleClick(
+                roi_front=(edge_x - 10, 305, 20, 20),
+                roi_back=(edge_x - 10, 305, 20, 20),
+                name='story_edge_bubble',
+                profile='High',
+            )
+            self.click(edge_click, interval=0.4)
+        else:
+            direction = self.C_STORY_WALK_RIGHT if phase < 6 else self.C_STORY_WALK_LEFT
+            self.click(direction, interval=0.4)
+        self._story_walk_steps = steps + 1
+        self._story_walk_at = now + random.uniform(2, 3)
 
     def _handle_prepare(self, context, config) -> BattleAction:
         """沿用当前阵容，只确认并开始，不执行预设、御魂或增益操作。"""
