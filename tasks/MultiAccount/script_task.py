@@ -508,6 +508,7 @@ class ScriptTask(GameUi):
         self._costume_manager.attach_to_task(child, TASK_COSTUME_PROBES.get(task_name, ('main',)))
         if task_name == 'Hunt':
             child.con_time = self.config.hunt.hunt_time
+            child.hunt_quick_exit = bool(self.config.multi_account.multi_account_config.hunt_quick_exit)
             try:
                 ready = child.check_datetime()
             except TaskEnd:

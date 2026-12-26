@@ -55,6 +55,7 @@ class MultiAccountTaskConfig(ConfigBase):
     demon_encounter: bool = Field(default=True, title='逢魔之时')
     demon_encounter_boss: bool = Field(default=False, title='多账号打逢魔Boss', description='关闭时多账号仅执行现世逢魔，跳过逢魔首领战斗')
     hunt: bool = Field(default=True, title='狩猎战')
+    hunt_quick_exit: bool = Field(default=True, title='狩猎战快退(阴界/麒麟)', description='开启后多账号阴界之门过一层即退、麒麟出伤即退，提高轮换效率')
     collective_missions: bool = Field(default=True, title='集体任务')
     progress_date: str = Field(default='')
     completed_tasks: dict[str, list[str]] = Field(default_factory=dict, json_schema_extra={'default': {}})

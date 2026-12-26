@@ -2,6 +2,7 @@
 # @author runhey
 # github https://github.com/runhey
 from time import sleep
+import random
 from datetime import timedelta, datetime, time
 from cached_property import cached_property
 
@@ -116,6 +117,9 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
                 self.ui_click_until_disappear(self.I_UI_BACK_YELLOW)
                 return
         logger.info('Start battle')
+        if getattr(self, 'hunt_quick_exit', False):
+            self._quick_exit_battle('Kirin', lambda: self.appear(self.I_KIRIN_END) or self.appear(self.I_KIRIN_CHALLAGE), wait_range=(10, 22))
+            return
         self.run_general_battle(
             self.config.hunt.kirin_battle_config,
             battle_key="hunt_kirin",
@@ -155,11 +159,61 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
                 self.ui_click_until_disappear(self.I_UI_BACK_RED)
                 return
         logger.info('Start battle')
+        if getattr(self, 'hunt_quick_exit', False):
+            self._quick_exit_battle('Netherworld', lambda: self.appear(self.I_NW) or self.appear(self.I_NW_DONE), wait_range=(12, 48))
+            return
         self.run_general_battle(
             self.config.hunt.netherworld_battle_config,
             battle_key="hunt_netherworld",
             exit_matcher=page_hunt,
         )
+
+    def _quick_exit_battle(self, label: str, done_check, wait_range=(12, 48)):
+        wait_seconds = random.uniform(*wait_range)
+        confirm_ocr = RuleOcr(
+            roi=(560, 340, 320, 160),
+            area=(560, 340, 320, 160),
+            mode='Full',
+            method='Default',
+            keyword='确定',
+            name='hunt_exit_confirm_ocr',
+        )
+        # 1) 备战界面点准备，最多等 20s 进入战斗
+        in_battle = False
+        for _ in range(40):
+            self.screenshot()
+            if self.appear_then_click(self.I_PREPARE_HIGHLIGHT, interval=1.0):
+                continue
+            if self.appear(self.I_EXIT) or self.is_in_real_battle(False):
+                in_battle = True
+                break
+            sleep(0.5)
+        if not in_battle:
+            logger.warning(f'{label} quick exit: did not confirm battle start, attempt exit')
+        else:
+            # 2) 随机等待出伤/1-5层完成
+            logger.info(f'{label} quick exit: waiting {wait_seconds:.1f}s (range {wait_range[0]}-{wait_range[1]}s) before exit')
+            sleep(wait_seconds)
+        # 3) 退出战斗 -> 点确定 -> 过结算回到狩猎界面
+        for _ in range(30):
+            self.screenshot()
+            if done_check():
+                logger.info(f'{label} quick exit finished')
+                return
+            if self.ocr_appear_click(confirm_ocr, interval=0.8):
+                continue
+            if self.appear_then_click(self.I_UI_CONFIRM, interval=0.8):
+                continue
+            if self.appear(self.I_FALSE) or self.appear(self.I_REWARD):
+                self.device.click(x=640, y=360, control_name='hunt_exit_result')
+                sleep(0.5)
+                continue
+            if self.appear(self.I_EXIT) or self.is_in_real_battle(False):
+                self.device.click(x=45, y=31, control_name='hunt_exit_battle')
+                sleep(0.8)
+                continue
+            sleep(0.5)
+        logger.warning(f'{label} quick exit: did not confirm return')
 
 
 if __name__ == '__main__':
