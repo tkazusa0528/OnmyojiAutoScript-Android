@@ -14,7 +14,7 @@ class ConfigManual:
         > Dokan > WelfareDokan > AbyssShadows > Hunt > GuildBanquet > DemonRetreat > GuildActivityMonitor
         > Orochi > Sougenbi > FallenSun > EternitySea > SixRealms > OtherWorldTwilight
         > ActivityShikigami > MartialArts > WantedQuests
-        > BondlingFairyland > EvoZone > GoryouRealm > HeroTest > FindJade > AutoStory > ExplorationFight > CustomTask
+        > BondlingFairyland > EvoZone > GoryouRealm > HeroTest > FindJade > AutoStory > ExplorationFight > BorrowShikigami > CustomTask > MultiAccount
         > CollectiveMissions
         > Pets > TalismanPass > Delegation
         > Secret > WeeklyTrifles > MysteryShop > Duel > Chess > DraftDuel

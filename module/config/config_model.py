@@ -79,6 +79,8 @@ from tasks.GoryouRealm.config import GoryouRealm
 from tasks.HeroTest.config import HeroTest
 from tasks.FindJade.config import FindJade
 from tasks.MemoryScrolls.config import MemoryScrolls
+from tasks.BorrowShikigami.config import BorrowShikigami
+from tasks.MultiAccount.config import MultiAccount
 # ----------------------------------------------------------------------------------------------------------------------
 
 # 每周任务---------------------------------------------------------------------------------------------------------------
@@ -151,7 +153,9 @@ class ConfigModel(ConfigBase):
     find_jade: FindJade = Field(default_factory=FindJade)
     memory_scrolls: MemoryScrolls = Field(default_factory=MemoryScrolls)
     auto_story: AutoStory = Field(default_factory=AutoStory)
+    borrow_shikigami: BorrowShikigami = Field(default_factory=BorrowShikigami)
     custom_task: CustomTask = Field(default_factory=CustomTask)
+    multi_account: MultiAccount = Field(default_factory=MultiAccount)
 
     # 这些是每周任务
     true_orochi: TrueOrochi = Field(default_factory=TrueOrochi)

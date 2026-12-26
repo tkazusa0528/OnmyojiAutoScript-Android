@@ -1,0 +1,56 @@
+[
+  {
+    "itemName": "account_level",
+    "roiFront": "7,20,26,22",
+    "roiBack": "7,20,26,22",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "庭院左上角阴阳师等级"
+  },
+  {
+    "itemName": "account_result_level",
+    "roiFront": "388,347,27,28",
+    "roiBack": "388,347,27,28",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "战斗结算左侧阴阳师等级，位于第一位角色头像右侧"
+  },
+  {
+    "itemName": "summon_broken_count",
+    "roiFront": "580,12,65,34",
+    "roiBack": "580,12,65,34",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "序章召唤屋顶部破碎的符咒数量"
+  },
+  {
+    "itemName": "summon_mystery_count",
+    "roiFront": "780,12,50,34",
+    "roiBack": "780,12,50,34",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "序章召唤屋顶部神秘的符咒数量"
+  },
+  {
+    "itemName": "summon_jade_count",
+    "roiFront": "960,12,75,34",
+    "roiBack": "960,12,75,34",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "序章召唤屋顶部勾玉数量"
+  },
+  {
+    "itemName": "battle_speed_1",
+    "roiFront": "103,598,46,36",
+    "roiBack": "103,598,46,36",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "1",
+    "description": "新手战斗左下角一倍速标识"
+  }
+]
