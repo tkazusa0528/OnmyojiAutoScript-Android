@@ -138,7 +138,7 @@ class DailyEvoZoneTask(EvoZoneTask):
 
     def _handle_prepare(self, context, config):
         assist_enabled, assist_name = self._assist_options()
-        if not assist_enabled:
+        if not assist_enabled or getattr(self, 'assist_fallback_default', False):
             return super()._handle_prepare(context, config)
         if context.last_page in (page_battle, page_battle_result, page_reward):
             return super()._handle_prepare(context, config)
@@ -150,7 +150,8 @@ class DailyEvoZoneTask(EvoZoneTask):
             try:
                 used, total = select_first_assist(self, assist_name=assist_name)
             except AssistRecognitionFailed:
-                self._finish_evo_without_assist(f'{assist_name}协战连续3次识别失败，按协战完成处理')
+                self._fallback_to_default_lineup(assist_name)
+                return BattleAction.CONTINUE
             self.assist_remaining = total - used
             if self.assist_remaining == 0:
                 self._finish_evo_without_assist(f'{assist_name}协战次数已用完')
@@ -161,8 +162,22 @@ class DailyEvoZoneTask(EvoZoneTask):
             return BattleAction.CONTINUE
         return super()._handle_prepare(context, config)
 
+    def _fallback_to_default_lineup(self, assist_name: str):
+        self.assist_fallback_default = True
+        self.assist_selected = False
+        logger.warning(f'{assist_name}协战连续3次识别失败，尝试关闭选人界面并兜底使用默认阵容开打')
+        for _ in range(10):
+            self.screenshot()
+            if self.appear(self.I_PREPARE_HIGHLIGHT):
+                logger.info(f'已回到觉醒备战界面，跳过{assist_name}协战，使用默认阵容开打')
+                return
+            self.device.click(x=45, y=31, control_name='daily_evo_close_drawer_fallback')
+            sleep(0.5)
+        logger.warning(f'兜底关闭选人界面后尚未确认备战高亮，交由战斗状态机继续处理')
+
     def _finish_evo_without_assist(self, reason):
         self.device.click(x=45, y=31, control_name='daily_evo_exit_exhausted')
+        exit_clicks = 1
         for _ in range(20):
             sleep(0.5)
             self.screenshot()
@@ -185,6 +200,9 @@ class DailyEvoZoneTask(EvoZoneTask):
                 self.config.save()
                 logger.info(f'{reason}，已退出备战并完成本日觉醒')
                 raise TaskEnd('EvoZone')
+            if exit_clicks < 2 and self.appear(self.I_PREPARE_HIGHLIGHT):
+                self.device.click(x=45, y=31, control_name='daily_evo_exit_prepare')
+                exit_clicks += 1
         _save_debug_screenshot(self.device, 'daily_evo_exhausted_exit')
         raise RequestHumanTakeover(f'{reason}，但未确认退出备战，请人工处理')
 
