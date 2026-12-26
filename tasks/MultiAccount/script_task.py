@@ -35,6 +35,7 @@ TASK_LABELS = {
     'DailyTrifles': '每日琐事',
     'ExperienceYoukai': '经验妖怪',
     'EvoZone': '觉醒副本',
+    'DemonEncounter': '逢魔之时',
     'Hunt': '狩猎战',
     'CollectiveMissions': '集体任务',
 }
@@ -43,6 +44,7 @@ TASK_COSTUME_PROBES: dict[str, tuple[str, ...]] = {
     'DailyTrifles': ('main', 'courtyard_affair'),
     'ExperienceYoukai': ('main', 'shikigami', 'battle'),
     'EvoZone': ('main', 'shikigami', 'battle'),
+    'DemonEncounter': ('main', 'shikigami', 'battle'),
     'Hunt': ('main', 'shikigami', 'battle'),
     'CollectiveMissions': ('main',),
 }
@@ -220,7 +222,7 @@ class DailyEvoZoneTask(EvoZoneTask):
 class ScriptTask(GameUi):
     """Run the fixed daily queue for each configured account in order."""
 
-    DAILY_TASKS = ('DailyTrifles', 'ExperienceYoukai', 'EvoZone', 'Hunt', 'CollectiveMissions')
+    DAILY_TASKS = ('DailyTrifles', 'ExperienceYoukai', 'EvoZone', 'DemonEncounter', 'Hunt', 'CollectiveMissions')
 
     def run(self):
         self.retry_at = None
@@ -262,13 +264,23 @@ class ScriptTask(GameUi):
             logger.warning('MultiAccount: no valid account configured')
             self._finish(success=False)
 
-        hunt_open, hunt_retry_at = (True, None)
-        if 'Hunt' in daily_tasks:
-            hunt_open, hunt_retry_at = self._check_hunt_window()
-            if not hunt_open:
-                self.retry_at = hunt_retry_at
-                logger.info(f'狩猎战暂未开放（预计 {hunt_retry_at}），本轮不因狩猎战切号')
-        runnable_tasks = daily_tasks if hunt_open else tuple(t for t in daily_tasks if t != 'Hunt')
+        window_retries: dict[str, datetime] = {}
+        for window_task, checker in (
+            ('DemonEncounter', self._check_demon_encounter_window),
+            ('Hunt', self._check_hunt_window),
+        ):
+            if window_task not in daily_tasks:
+                continue
+            is_open, next_open_at = checker()
+            if not is_open:
+                if next_open_at is not None:
+                    window_retries[window_task] = next_open_at
+                label = TASK_LABELS.get(window_task, window_task)
+                logger.info(f'{label}暂未开放（预计 {next_open_at}），本轮不因{label}切号')
+        closed_window_tasks = set(window_retries.keys())
+        if window_retries:
+            self.retry_at = min(window_retries.values())
+        runnable_tasks = tuple(t for t in daily_tasks if t not in closed_window_tasks)
 
         failed_accounts = []
         switched_any = False
@@ -289,8 +301,11 @@ class ScriptTask(GameUi):
                 )
                 continue
             if not runnable_tasks or all(name in completed for name in runnable_tasks):
+                waiting_labels = '、'.join(
+                    TASK_LABELS.get(t, t) for t in closed_window_tasks if t not in completed
+                ) or '限时任务'
                 logger.info(
-                    f'MultiAccount: 跳过账号 {account.character}-{account.svr}（仅剩未到开放时间的狩猎战）'
+                    f'MultiAccount: 跳过账号 {account.character}-{account.svr}（仅剩未到开放时间的{waiting_labels}）'
                 )
                 continue
 
@@ -385,18 +400,19 @@ class ScriptTask(GameUi):
         pending_tasks = self._collect_pending_tasks(accounts, daily_tasks)
         if pending_tasks:
             self._notify_pending_tasks(pending_tasks)
-        non_hunt_pending = any(
-            any(task != 'Hunt' for task in tasks)
+        non_window_pending = any(
+            any(task not in closed_window_tasks for task in tasks)
             for tasks in pending_tasks.values()
         )
-        if failed_accounts or non_hunt_pending:
+        earliest_window_retry = min(window_retries.values()) if window_retries else None
+        if failed_accounts or non_window_pending:
             now = datetime.now()
             candidates = [now + timedelta(minutes=10)]
             if self.retry_at is not None and self.retry_at > now:
                 candidates.append(self.retry_at)
             self.retry_at = min(candidates)
-        elif hunt_retry_at is not None:
-            self.retry_at = hunt_retry_at
+        elif earliest_window_retry is not None:
+            self.retry_at = earliest_window_retry
         success = not failed_accounts and not pending_tasks
         self._finish(success=success)
 
@@ -451,6 +467,12 @@ class ScriptTask(GameUi):
                 self.retry_at = self.config.hunt.scheduler.next_run
                 logger.info('狩猎战暂不可执行，保留当前账号进度，等待下次开放')
                 return False
+        if task_name == 'DemonEncounter':
+            child.conf = self.config.demon_encounter
+            if not child.check_time():
+                self.retry_at = self.config.demon_encounter.scheduler.next_run
+                logger.info('逢魔之时暂不可执行，保留当前账号进度，等待下次开放')
+                return False
 
         overriding_evo = task_name == 'EvoZone'
         if task_name == 'EvoZone':
@@ -492,7 +514,13 @@ class ScriptTask(GameUi):
 
         def record_schedule(*args, **kwargs):
             nonlocal failed
-            failed = failed or kwargs.get('success') is False
+            is_demon_done = (
+                task_name == 'DemonEncounter'
+                and kwargs.get('finish') is True
+                and kwargs.get('success') is False
+            )
+            if not is_demon_done:
+                failed = failed or kwargs.get('success') is False
             return original_schedule(*args, **kwargs)
 
         child.set_next_run = record_schedule
@@ -535,6 +563,20 @@ class ScriptTask(GameUi):
             self.config.evo_zone.general_battle_config.lock_team_enable = original['lock_team_enable']
         progress.evo_original_settings = {}
         self.config.save()
+
+    def _check_demon_encounter_window(self) -> tuple[bool, datetime | None]:
+        demon = getattr(self.config, 'demon_encounter', None)
+        if demon is None:
+            return True, None
+        module_path = Path.cwd() / 'tasks' / 'DemonEncounter' / 'script_task.py'
+        task_module = load_module('multi_account_demon_encounter_check', str(module_path))
+        child = task_module.ScriptTask(config=self.config, device=self.device)
+        child.conf = demon
+        try:
+            ready = bool(child.check_time())
+        except TaskEnd:
+            ready = False
+        return (True, None) if ready else (False, demon.scheduler.next_run)
 
     def _check_hunt_window(self) -> tuple[bool, datetime | None]:
         hunt = getattr(self.config, 'hunt', None)

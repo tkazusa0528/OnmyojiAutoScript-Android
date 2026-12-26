@@ -51,6 +51,7 @@ class MultiAccountTaskConfig(ConfigBase):
     evo_zone: bool = Field(default=True, title='觉醒副本')
     evo_assist_enable: bool = Field(default=False, title='启用觉醒协战识别', description='evo_assist_enable_help')
     evo_assist_name: str = Field(default='', title='觉醒协战式神名', description='evo_assist_name_help')
+    demon_encounter: bool = Field(default=True, title='逢魔之时')
     hunt: bool = Field(default=True, title='狩猎战')
     collective_missions: bool = Field(default=True, title='集体任务')
     progress_date: str = Field(default='')
