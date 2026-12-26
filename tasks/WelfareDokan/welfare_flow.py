@@ -289,6 +289,9 @@ def run_welfare(task):
                 if current_page == pages.page_dokan_map:
                     _save(task, 'map')
                 elif current_page == pages.page_dokan:
+                    if not getattr(task, 'switch_member_soul_done', False):
+                        logger.info('福利寮续打前先确认并切换预设队伍/御魂')
+                        task.switch_soul_in_dokan('member')
                     try:
                         task.run_on_dokan()
                     except DokanAbandonPendingError:

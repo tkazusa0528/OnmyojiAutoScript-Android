@@ -45,6 +45,9 @@ def _stale_welfare_reason(config):
     progress = getattr(getattr(config, 'welfare_dokan', None), 'welfare_progress', None)
     if not progress or not progress.stage:
         return ''
+    dokan_conf = getattr(getattr(config, 'welfare_dokan', None), 'dokan_config', None)
+    if getattr(dokan_conf, 'reset_checkpoint', False):
+        return '用户请求清除福利寮断点'
     now = datetime.now(timezone.utc)
     if _offline_wait_unresolved(progress, now):
         return ''
@@ -72,6 +75,10 @@ def reset_stale_welfare(config):
     progress = config.welfare_dokan.welfare_progress
     stage = progress.stage
     progress.stage = ''
+    progress.closed_at = ''
+    dokan_conf = getattr(config.welfare_dokan, 'dokan_config', None)
+    if dokan_conf is not None and getattr(dokan_conf, 'reset_checkpoint', False):
+        dokan_conf.reset_checkpoint = False
     config.save()
     logger.warning(f'福利寮断点失效，已释放设备：配置={config.config_name}，阶段={stage}，原因={reason}')
     return True

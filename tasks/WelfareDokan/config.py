@@ -23,6 +23,8 @@ class WelfareDokanConfig(BaseModel):
     min_people_num: int = Field(default=130, description='min_people_num_help')
     # 单次查找道馆时,最大刷新次数
     find_dokan_refresh_count: int = Field(default=7, description='find_dokan_refresh_count_help')
+    # 一次性清除卡死的福利寮断点，执行后自动复位为 False
+    reset_checkpoint: bool = Field(default=False, title='清除福利寮断点', description='开启后下次启动清除卡死的福利寮断点并从头开始，执行后自动恢复为关闭')
 
 
 class WelfareProgress(BaseModel):
