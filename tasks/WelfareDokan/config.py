@@ -37,14 +37,25 @@ class WelfareProgress(BaseModel):
     closed_at: str = ''
 
 
+class WelfareSwitchSoulConfig(SwitchSoulConfig):
+    enable_switch_by_name: bool = Field(default=True, description='enable_switch_by_name_help')
+
+    hide_fields = dynamic_hide('enable', 'switch_group_team', 'enable_switch_by_name')
+
+
 class WelfareDokan(ConfigBase):
     scheduler: Scheduler = Field(default_factory=Scheduler)
     dokan_config: WelfareDokanConfig = Field(default_factory=WelfareDokanConfig)
     dokan_member_battle_conf: DokanBattleConfig = Field(default_factory=DokanBattleConfig)
     dokan_owner_battle_conf: DokanBattleConfig = Field(default_factory=DokanBattleConfig)
-    dokan_member_switch_soul: SwitchSoulConfig = Field(default_factory=SwitchSoulConfig)
+    dokan_member_switch_soul: WelfareSwitchSoulConfig = Field(default_factory=WelfareSwitchSoulConfig)
     dokan_owner_switch_soul: SwitchSoulConfig = Field(default_factory=SwitchSoulConfig)
     attack_count_config: AttackAccountConfig = Field(default_factory=AttackAccountConfig)
     welfare_progress: WelfareProgress = Field(default_factory=WelfareProgress)
 
-    hide_fields = dynamic_hide('welfare_progress')
+    hide_fields = dynamic_hide(
+        'welfare_progress',
+        'dokan_member_battle_conf',
+        'dokan_owner_battle_conf',
+        'dokan_owner_switch_soul',
+    )
