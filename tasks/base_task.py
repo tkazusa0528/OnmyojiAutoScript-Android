@@ -491,7 +491,7 @@ class BaseTask(GlobalGameAssets, CostumeBase):
                 logger.info(f'Wait_animate_stable({rule}) timeout')
                 break
 
-    def swipe(self, swipe: RuleSwipe, interval: float = None) -> bool:
+    def swipe(self, swipe: RuleSwipe, interval: float = None, duration=None) -> bool:
         """
 
         :param interval:
@@ -514,7 +514,10 @@ class BaseTask(GlobalGameAssets, CostumeBase):
                 return False
 
         x1, y1, x2, y2 = swipe.coord()
-        self.device.swipe(p1=(x1, y1), p2=(x2, y2), control_name=swipe.name)
+        if duration is None:
+            self.device.swipe(p1=(x1, y1), p2=(x2, y2), control_name=swipe.name)
+        else:
+            self.device.swipe(p1=(x1, y1), p2=(x2, y2), duration=duration, control_name=swipe.name)
 
         # 执行后，如果有限制时间，则重置限制时间
         if interval:
