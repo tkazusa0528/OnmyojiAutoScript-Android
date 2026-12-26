@@ -215,7 +215,7 @@ def _abandon(task):
         if task.appear(task.I_RYOU_DOKAN_FINDING_DOKAN):
             _save(task, 'map')
             return
-        if task.appear(task.I_RYOU_DOKAN_FOUND_DOKAN):
+        if task.appear(task.I_RYOU_DOKAN_FOUND_DOKAN) and task.get_current_page() != pages.page_dokan:
             task.goto_page(pages.page_dokan)
             continue
         try:
