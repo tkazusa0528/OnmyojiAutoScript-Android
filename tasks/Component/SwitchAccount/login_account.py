@@ -58,14 +58,26 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
 
     def _is_account_selected(self, accountInfo: AccountInfo) -> bool:
         ocr = RuleOcr(
-            roi=(300, 220, 680, 170),
-            area=(300, 220, 680, 170),
+            roi=(300, 240, 620, 80),
+            area=(300, 240, 620, 80),
             mode='Full',
             method='Default',
-            keyword=accountInfo.account,
+            keyword='',
             name='sa_account_selected_full',
         )
-        return bool(self.ocr_appear(ocr))
+        results = ocr.detect_and_ocr(self.device.image)
+        texts = [str(r.ocr_text).strip() for r in results if str(r.ocr_text).strip()]
+        target = (accountInfo.account or '').strip()
+        target_lower = target.lower()
+        matched = False
+        for text in texts:
+            clean = text.replace(' ', '')
+            clean_lower = clean.lower()
+            if clean_lower == target_lower or accountInfo.is_account_alias(clean):
+                matched = True
+                break
+        logger.info('当前登录框识别账号: %s, 目标账号: %s, 匹配结果: %s', texts, target, matched)
+        return matched
 
     def _login_form_visible(self) -> bool:
         return (self.appear(RestartAssets.I_LOGIN_8)
