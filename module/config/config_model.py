@@ -200,6 +200,9 @@ class ConfigModel(ConfigBase):
     def _migrate_renamed_tasks(data: dict) -> dict:
         """兼容 RichMan/FlightChess 更名前保存的用户配置。"""
         data = dict(data)
+        data.pop('hyakkiyakou', None)
+        if data.get('running_task') == 'Hyakkiyakou':
+            data['running_task'] = ''
         if data.get('running_task') in ('RichMan', 'Fakegod', 'FlightChess'):
             data['running_task'] = 'ActivityShikigami'
         old_rich_man = data.get('rich_man')
