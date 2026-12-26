@@ -13,6 +13,7 @@ from module.atom.click import RuleClick
 from module.base.timer import Timer
 from module.logger import logger
 from tasks.Component.Summon.assets import SummonAssets
+from tasks.BorrowShikigami.child_tasks import handle_beginner_battle_controls
 
 
 class PrologueMixin:
@@ -134,12 +135,19 @@ class PrologueMixin:
             self._reset_story_idle()
             return
 
+        # 6.5. 战斗准备页（含误进阴阳师切换面板时，左上角返回图标会被误判为 I_STORY_BACK）
+        if self.appear_then_click(self.I_PREPARE_HIGHLIGHT, threshold=0.65, interval=1):
+            logger.info('15级起号：序章检测到准备按钮，点击开战')
+            self._reset_story_entry()
+            self._reset_story_idle()
+            return
+
         # 7. 剧情场景内（有左上角剧情返回按钮）
         if self.appear(self.I_STORY_BACK):
             if self._click_story_entry(self.I_STORY_FIGHT):
                 self._reset_story_idle()
                 return
-            for target in (self.I_STORY_CHAT_1, self.I_STORY_CHAT_RIGHT_EDGE, self.I_STORY_CHAT_2):
+            for target in (self.I_STORY_CHAT_1, self.I_STORY_CHAT_2):
                 if self._click_story_entry(target):
                     self._reset_story_idle()
                     return
@@ -160,8 +168,7 @@ class PrologueMixin:
                 self._reset_story_idle()
                 return
 
-        if (self._click_story_entry(self.I_STORY_CHAT_1)
-                or self._click_story_entry(self.I_STORY_CHAT_RIGHT_EDGE)):
+        if self._click_story_entry(self.I_STORY_CHAT_1):
             self._reset_story_idle()
             return
 
@@ -231,16 +238,24 @@ class PrologueMixin:
     def _handle_prologue_battle(self) -> bool:
         """处理序章强制手动战斗与教学引导遮罩。"""
         if not self.appear(self.I_PROLOGUE_BATTLE_MANUAL):
+            self._prologue_enemy_clicks = 0
             return False
+
+        # 0. 可切换自动/二倍速时优先开启（如 3 级剧情战等非强制手动回合）
+        if handle_beginner_battle_controls(self):
+            self._prologue_enemy_clicks = 0
+            return True
 
         # 1. 基础术式 / 冷却提示：点一技能同时关闭提示并选中一技能
         if (self.appear(self.I_PROLOGUE_TIP_BASIC_SKILL)
                 or self.appear(self.I_PROLOGUE_TIP_COOLDOWN)):
+            self._prologue_enemy_clicks = 0
             self.click(self.C_PROLOGUE_BATTLE_SKILL_1, interval=1.2)
             return True
 
         # 2. 释放目标提示：直接点击敌方目标
         if self.appear(self.I_PROLOGUE_TIP_SELECT_TARGET):
+            self._prologue_enemy_clicks = 0
             self._click_prologue_enemy(interval=1.2)
             return True
 
@@ -252,28 +267,71 @@ class PrologueMixin:
             self.I_PROLOGUE_TIP_ORB_3,
         ):
             if self.appear(tip):
+                self._prologue_enemy_clicks = 0
                 self.click(self.C_PROLOGUE_BATTLE_DISMISS, interval=1)
                 return True
 
         # 4. 言灵·守选择晴明目标
         if self.appear_then_click(self.I_PROLOGUE_SEIMEI_SHIELD_TARGET, interval=1.5):
+            self._prologue_enemy_clicks = 0
             return True
 
         # 5. 引导释放晴明「言灵·守」或雪女「暴风雪」（均在二技能位）
         if self.appear(self.I_PROLOGUE_SKILL_SHIELD) or self.appear(self.I_PROLOGUE_SKILL_BLIZZARD):
+            self._prologue_enemy_clicks = 0
             self.click(self.C_PROLOGUE_BATTLE_SKILL_2, interval=1.8)
             return True
 
-        # 6. 常规手动回合：点击场上存活的 1 级敌方目标
-        self._click_prologue_enemy(interval=1.8)
+        # 6. 常规手动回合：连续点击无进展时，轮换技能/遮罩关闭/敌方身体区兜底（兼容非 1 级怪）
+        clicks = getattr(self, '_prologue_enemy_clicks', 0)
+        step = clicks % 9
+        if step in (0, 1):
+            acted = self._click_prologue_enemy(interval=1.5)
+            if not acted:
+                logger.info('15级起号：未识别到1级目标标，点击敌方中央身体区')
+                center_enemy = RuleClick(
+                    roi_front=(620, 270, 40, 40),
+                    roi_back=(620, 270, 40, 40),
+                    name='prologue_enemy_center',
+                    profile='High',
+                )
+                acted = self.click(center_enemy, interval=1.2)
+        elif step == 2:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击一技能')
+            acted = self.click(self.C_PROLOGUE_BATTLE_SKILL_1, interval=1.2)
+        elif step == 3:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击二技能')
+            acted = self.click(self.C_PROLOGUE_BATTLE_SKILL_2, interval=1.2)
+        elif step == 4:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击三技能')
+            acted = self.click(self.C_PROLOGUE_BATTLE_SKILL_3, interval=1.2)
+        elif step == 5:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试关闭引导遮罩')
+            acted = self.click(self.C_PROLOGUE_BATTLE_DISMISS, interval=1.2)
+        elif step == 6:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击目标正下方')
+            acted = self._click_prologue_enemy(interval=1.2, offset_x=30, offset_y=175)
+        elif step == 7:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击目标身体低位')
+            acted = self._click_prologue_enemy(interval=1.2, offset_x=55, offset_y=235)
+        else:
+            logger.info('15级起号：序章战斗连点目标无变化，尝试点击敌方中央身体区')
+            center_enemy = RuleClick(
+                roi_front=(620, 270, 40, 40),
+                roi_back=(620, 270, 40, 40),
+                name='prologue_enemy_center',
+                profile='High',
+            )
+            acted = self.click(center_enemy, interval=1.2)
+        self._prologue_enemy_clicks = clicks + 1
         return True
 
-    def _click_prologue_enemy(self, interval: float = 1.5) -> bool:
+    def _click_prologue_enemy(self, interval: float = 1.5, offset_x: int = 75, offset_y: int = 115) -> bool:
         """定位敌方 1 级菱形标识并点击其下方角色身体。"""
         if self.appear(self.I_PROLOGUE_ENEMY_TARGET):
             x, y, _, _ = self.I_PROLOGUE_ENEMY_TARGET.roi_front
-            body_x = min(max(x + 75, 420), 1080)
-            body_y = min(max(y + 115, 160), 420)
+            body_x = min(max(x + offset_x, 420), 1080)
+            body_y = min(max(y + offset_y, 160), 420)
             target = RuleClick(
                 roi_front=(body_x - 16, body_y - 16, 32, 32),
                 roi_back=(body_x - 16, body_y - 16, 32, 32),

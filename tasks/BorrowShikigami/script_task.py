@@ -22,6 +22,7 @@ from tasks.ExplorationFight.config import ExplorationFight, ExplorationFightConf
 from tasks.ExplorationFight.script_task import ScriptTask as ExplorationFightTask
 from tasks.ExperienceYoukai.config import ExperienceYoukai
 from tasks.GameUi.page import all_of, any_of, page_main
+from tasks.MultiAccount.costume_auto import MultiAccountCostumeManager
 
 
 def register_beginner_exploration(task):
@@ -108,7 +109,7 @@ class FirstChapterTask(LevelingBattleMixin, ExplorationFightTask):
             self.screenshot()
             if self.appear(self.I_E_EXPLORATION_CLICK):
                 return True
-            if self.click_ui_confirm(interval=1) or self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1):
+            if self.appear_then_click(self.I_UI_CONFIRM, interval=1) or self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1):
                 continue
             results = self.O_E_EXPLORATION_LEVEL_NUMBER.detect_and_ocr(self.device.image)
             texts = [result.ocr_text for result in results]
@@ -184,7 +185,13 @@ class ScriptTask(PrologueMixin, AutoStoryTask, BorrowShikigamiAssets):
         return exploration_pages.page_exp_main.category
 
     def run(self) -> bool:
-        success = self.run_leveling()
+        self._costume_manager = MultiAccountCostumeManager(self.config)
+        self._costume_manager.restore_original_from_progress()
+        self._costume_manager.backup_original_to_progress()
+        try:
+            success = self.run_leveling()
+        finally:
+            self._costume_manager.restore_original_from_progress()
         self.set_next_run('BorrowShikigami', finish=True, success=success)
         if success:
             logger.info('15级起号完成：已确认阴阳师等级达到15级')
@@ -205,8 +212,7 @@ class ScriptTask(PrologueMixin, AutoStoryTask, BorrowShikigamiAssets):
         if ((level is None or level < 7)
                 and not self.appear(self.I_BEGINNER_EVENT_PAGE)
                 and (self.appear(self.I_STORY_BACK)
-                or self.appear(self.I_STORY_CHAT_1)
-                or self.appear(self.I_STORY_CHAT_RIGHT_EDGE))):
+                or self.appear(self.I_STORY_CHAT_1))):
             logger.info('15级起号：推进新号剧情')
             if not self.run_story():
                 return False
@@ -290,8 +296,14 @@ class ScriptTask(PrologueMixin, AutoStoryTask, BorrowShikigamiAssets):
         return True
 
     def run_child_task(self, task_type, settings, runner_type, required_wins=1) -> bool:
+        manager = getattr(self, '_costume_manager', None)
+        if manager is not None and self.device.image is not None:
+            manager.detect_and_apply(self.device.image, ('main',), force=True)
+            manager.reapply_all()
         config = EntryConfig(self.config, SimpleNamespace(type=task_type), settings)
         runner = runner_type(config, self.device)
+        if manager is not None:
+            manager.attach_to_task(runner, ('main', 'shikigami', 'battle'))
         try:
             runner.run()
         except TaskEnd:
