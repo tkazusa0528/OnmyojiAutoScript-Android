@@ -454,22 +454,22 @@ class Script:
         获取下一个任务的名字, 大驼峰。
         :return:
         """
-        from tasks.Dokan.welfare_checkpoint import pending_welfare, welfare_task_enabled
-        from tasks.Dokan.welfare_checkpoint import reset_stale_welfare
+        from tasks.WelfareDokan.welfare_checkpoint import pending_welfare, welfare_task_enabled
+        from tasks.WelfareDokan.welfare_checkpoint import reset_stale_welfare
 
         while True:
             reset_stale_welfare(self.config)
             if pending_welfare(self.config):
                 if welfare_task_enabled(self.config):
                     from module.config.config import Function
-                    self.config.task = Function('dokan', self.config.dokan.model_dump())
-                    logger.info('Pending welfare-guild Dokan checkpoint detected, prioritize task `Dokan`')
+                    self.config.task = Function('welfare_dokan', self.config.welfare_dokan.model_dump())
+                    logger.info('Pending welfare-guild Dokan checkpoint detected, prioritize task `WelfareDokan`')
                     self.idle_failure_count = 0
-                    return 'Dokan'
+                    return 'WelfareDokan'
                 if not getattr(self, '_welfare_pause_warned', False):
                     logger.warning(
-                        'Pending welfare-guild Dokan checkpoint ignored because the Dokan scheduler is disabled; '
-                        'enable Dokan to resume it, or clear dokan.welfare_progress to drop it'
+                        'Pending welfare-guild Dokan checkpoint ignored because the WelfareDokan scheduler is disabled; '
+                        'enable WelfareDokan to resume it, or clear welfare_dokan.welfare_progress to drop it'
                     )
                     self._welfare_pause_warned = True
             cooperation = self.__dict__.get('_cooperation')
@@ -582,7 +582,7 @@ class Script:
                 prepare_task_cooperation(self.config, command)
             try:
                 # 福利寮离线倒计时期间虚拟屏没有游戏画面，预截图会触发错误重启。
-                offline = command == 'Dokan' and self.config.dokan.dokan_config.welfare_guild and self.config.dokan.welfare_progress.stage in (
+                offline = command == 'WelfareDokan' and self.config.welfare_dokan.welfare_progress.stage in (
                     'closing', 'waiting', 'login'
                 )
                 if not offline:

@@ -10,10 +10,10 @@ from module.logger import logger
 from tasks.Component.Login.service import LoginService
 from tasks.Dokan import page as pages
 from tasks.Dokan.exception import DokanFinishedError, DokanNotStartedError, DokanAbandonPendingError
-from tasks.Dokan.welfare_checkpoint import validate_welfare, WelfarePaused
+from tasks.WelfareDokan.welfare_checkpoint import validate_welfare, WelfarePaused
 from module.config.utils import device_activity_key
-from tasks.Dokan.welfare_preset import validate_welfare_preset
-from tasks.Dokan.welfare_wait import close_for_welfare, wait_for_welfare
+from tasks.WelfareDokan.welfare_preset import validate_welfare_preset
+from tasks.WelfareDokan.welfare_wait import close_for_welfare, wait_for_welfare
 
 
 def _role(task, expected=None):
@@ -37,7 +37,7 @@ def _role(task, expected=None):
 
 
 def _save(task, stage):
-    task.config.dokan.welfare_progress.stage = stage
+    task.config.welfare_dokan.welfare_progress.stage = stage
     task.config.save()
 
 
@@ -246,7 +246,7 @@ def _abandon(task):
 
 
 def run_welfare(task):
-    from tasks.Dokan.welfare_checkpoint import reset_stale_welfare
+    from tasks.WelfareDokan.welfare_checkpoint import reset_stale_welfare
 
     reset_stale_welfare(task.config)
     progress = task.conf.welfare_progress

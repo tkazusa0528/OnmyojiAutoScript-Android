@@ -19,12 +19,11 @@ class WelfarePaused(TaskEnd):
 
 
 def welfare_task_enabled(config) -> bool:
-    """福利寮断点是否允许继续：福利寮模式与 Dokan 调度需要同时开启。"""
-    dokan = getattr(config, 'dokan', None)
-    if dokan is None:
+    """福利寮断点是否允许继续：WelfareDokan 调度需要开启。"""
+    welfare = getattr(config, 'welfare_dokan', None)
+    if welfare is None:
         return False
-    return bool(getattr(dokan.dokan_config, 'welfare_guild', False)
-                and getattr(dokan.scheduler, 'enable', False))
+    return bool(getattr(welfare.scheduler, 'enable', False))
 
 
 def _offline_wait_unresolved(progress, now):
@@ -43,7 +42,7 @@ def _offline_wait_unresolved(progress, now):
 
 
 def _stale_welfare_reason(config):
-    progress = getattr(getattr(config, 'dokan', None), 'welfare_progress', None)
+    progress = getattr(getattr(config, 'welfare_dokan', None), 'welfare_progress', None)
     if not progress or not progress.stage:
         return ''
     now = datetime.now(timezone.utc)
@@ -70,7 +69,7 @@ def reset_stale_welfare(config):
         return False
     from module.logger import logger
 
-    progress = config.dokan.welfare_progress
+    progress = config.welfare_dokan.welfare_progress
     stage = progress.stage
     progress.stage = ''
     config.save()
@@ -79,8 +78,8 @@ def reset_stale_welfare(config):
 
 
 def pending_welfare(config, serial=None):
-    dokan = getattr(config, 'dokan', None)
-    progress = getattr(dokan, 'welfare_progress', None)
+    welfare = getattr(config, 'welfare_dokan', None)
+    progress = getattr(welfare, 'welfare_progress', None)
     if not progress or not progress.stage or _stale_welfare_reason(config):
         return False
     # 未指定设备时只恢复当前绑定设备，避免换设备后优先执行旧设备断点。
@@ -88,11 +87,11 @@ def pending_welfare(config, serial=None):
 
 
 def validate_welfare(config):
-    progress = config.dokan.welfare_progress
+    progress = config.welfare_dokan.welfare_progress
     if progress.stage not in ACTIVE_STAGES:
         raise RequestHumanTakeover('福利寮进度状态异常，请核对后处理')
     if not welfare_task_enabled(config):
-        raise WelfarePaused('福利寮任务被关闭，已暂停未完成的道馆断点（重新启用 Dokan 后继续）')
+        raise WelfarePaused('福利寮任务被关闭，已暂停未完成的道馆断点（重新启用福利寮后继续）')
     if progress.serial != device_activity_key(config) or not progress.character:
         raise RequestHumanTakeover('福利寮设备或角色信息不一致，请核对')
     if progress.login_character != config.restart.login_character_config.character:
@@ -115,15 +114,15 @@ def protect_other_sessions(config_name, serial):
             data = read_file(ConfigManager.config_path(name))
         except FileNotFoundError:
             continue
-        if not isinstance(data, dict) or not isinstance(data.get('dokan'), dict):
+        if not isinstance(data, dict) or not isinstance(data.get('welfare_dokan'), dict):
             continue
-        if not (data['dokan'].get('welfare_progress') or {}).get('stage'):
+        if not (data['welfare_dokan'].get('welfare_progress') or {}).get('stage'):
             continue
         other = Config(name)
         if not pending_welfare(other, serial):
             continue
-        progress = other.dokan.welfare_progress
-        enabled = other.dokan.dokan_config.welfare_guild and other.dokan.scheduler.enable
+        progress = other.welfare_dokan.welfare_progress
+        enabled = other.welfare_dokan.scheduler.enable
         # 选馆前后的暂停记录可交还设备；战斗和离线等待仍须保护现场。
         if not enabled and progress.stage in ('map', 'selecting'):
             continue

@@ -23,6 +23,7 @@ from tasks.Exploration.config import Exploration
 from tasks.ExplorationFight.config import ExplorationFight
 from tasks.RyouToppa.config import RyouToppa
 from tasks.Dokan.config import Dokan
+from tasks.WelfareDokan.config import WelfareDokan
 from tasks.Script.config import Script
 from tasks.Restart.config import Restart
 from tasks.GlobalGame.config import GlobalGame
@@ -168,6 +169,7 @@ class ConfigModel(ConfigBase):
     collective_missions: CollectiveMissions = Field(default_factory=CollectiveMissions)
     hunt: Hunt = Field(default_factory=Hunt)
     dokan: Dokan = Field(default_factory=Dokan)
+    welfare_dokan: WelfareDokan = Field(default_factory=WelfareDokan)
     abyss_shadows: AbyssShadows = Field(default_factory=AbyssShadows)
     guild_banquet: GuildBanquet = Field(default_factory=GuildBanquet)
     demon_retreat: DemonRetreat = Field(default_factory=DemonRetreat)
@@ -479,7 +481,7 @@ class ConfigModel(ConfigBase):
         task = convert_to_underscore(task)
         group = convert_to_underscore(group)
         argument = convert_to_underscore(argument)
-        if task == 'dokan' and group == 'welfare_progress':
+        if task == 'welfare_dokan' and group == 'welfare_progress':
             return False
         if entry and entry.type == 'AccountSwitch' and argument == 'last_complete_time':
             return False
@@ -559,9 +561,9 @@ class ConfigModel(ConfigBase):
     def copy_script_task(self, task_name: str, source_task: BaseModel) -> bool:
         model_task_name = convert_to_underscore(task_name)
         try:
-            if model_task_name == 'dokan':
+            if model_task_name == 'welfare_dokan':
                 source_task = source_task.model_copy(deep=True)
-                source_task.welfare_progress = self.dokan.welfare_progress.model_copy(deep=True)
+                source_task.welfare_progress = self.welfare_dokan.welfare_progress.model_copy(deep=True)
             setattr(self, model_task_name, source_task)
             self.save()
             logger.info(f'Copy task {model_task_name} success')
@@ -573,7 +575,7 @@ class ConfigModel(ConfigBase):
     def copy_task_group(self, task_name: str, group_name: str, source_task: BaseModel) -> bool:
         model_task_name = convert_to_underscore(task_name)
         model_group_name = convert_to_underscore(group_name)
-        if model_task_name == 'dokan' and model_group_name == 'welfare_progress':
+        if model_task_name == 'welfare_dokan' and model_group_name == 'welfare_progress':
             return False
         task_object = getattr(self, model_task_name, None)
         if not task_object:

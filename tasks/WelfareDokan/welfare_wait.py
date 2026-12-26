@@ -5,11 +5,11 @@ from datetime import datetime, timedelta, timezone
 
 from module.exception import RequestHumanTakeover
 from module.logger import logger
-from tasks.Dokan.welfare_checkpoint import validate_welfare
+from tasks.WelfareDokan.welfare_checkpoint import validate_welfare
 
 
 def close_for_welfare(config, device, wait_seconds):
-    progress = config.dokan.welfare_progress
+    progress = config.welfare_dokan.welfare_progress
     if wait_seconds not in (120, 480):
         raise ValueError('福利寮等待时间无效')
     progress.wait_seconds = wait_seconds
@@ -31,7 +31,7 @@ def close_for_welfare(config, device, wait_seconds):
 
 def wait_for_welfare(config, device):
     validate_welfare(config)
-    progress = config.dokan.welfare_progress
+    progress = config.welfare_dokan.welfare_progress
     if progress.stage == 'closing':
         # A crash may have occurred between stopping the process and saving time.
         # If already stopped, start a fresh full wait; never guess the stop time.

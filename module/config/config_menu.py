@@ -36,8 +36,9 @@ class ConfigMenu:
             "MemoryScrolls"
         ]
         # 阴阳寮
-        self.menu["Guild"] = ['KekkaiUtilize', 'KekkaiActivation', 'RealmRaid', 'RyouToppa', 'Dokan', 'CollectiveMissions',
-                              'Hunt' , 'AbyssShadows', 'GuildBanquet', 'DemonRetreat', 'GuildActivityMonitor']
+        self.menu["Guild"] = ['KekkaiUtilize', 'KekkaiActivation', 'RealmRaid', 'RyouToppa', 'Dokan', 'WelfareDokan',
+                              'CollectiveMissions', 'Hunt', 'AbyssShadows', 'GuildBanquet', 'DemonRetreat',
+                              'GuildActivityMonitor']
         # 每周任务
         self.menu["Weekly Task"] = ['TrueOrochi', 'WeeklyPurchase', 'Secret', 'WeeklyTrifles', 'MysteryShop', 'Duel', 'Chess', 'DraftDuel']
         # 活动的任务

@@ -12,14 +12,14 @@ from module.logger import logger
 from tasks.Component.config_base import Time
 from tasks.Dokan import page as pages
 from tasks.Dokan.exception import DokanFinishedError, DokanAbandonPendingError
-from tasks.Dokan.script_task import ScriptTask, position_offset
-from tasks.Dokan.welfare_flow import run_welfare
+from tasks.Dokan.script_task import ScriptTask as DokanScriptTask, position_offset
+from tasks.WelfareDokan.welfare_flow import run_welfare
 
 
-class WelfareTask(ScriptTask):
+class ScriptTask(DokanScriptTask):
     def run(self):
         self.before_run()
-        self.conf = self.config.model.dokan
+        self.conf = self.config.model.welfare_dokan
         run_welfare(self)
         raise TaskEnd
 
@@ -106,7 +106,7 @@ class WelfareTask(ScriptTask):
             return
         if self.appear(self.I_RYOU_DOKAN_TODAY_ATTACK_COUNT) or self.appear(self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_DONE):
             remaining = self.update_remain_attack_count()  # 更新配置
-            if self.conf.dokan_config.welfare_guild and remaining not in (0, 1, 2):
+            if remaining not in (0, 1, 2):
                 raise RequestHumanTakeover('无法确认道馆结束后的剩余挑战次数')
             min_stop_count = 2 - self.conf.attack_count_config.daily_attack_count
             if (
@@ -150,8 +150,8 @@ class WelfareTask(ScriptTask):
         return False
 
     def run_dokan_battle(self, config, battle_key):
-        if self.conf.dokan_config.welfare_guild and battle_key != 'dokan_owner':
-            from tasks.Dokan.welfare_flow import _battle
+        if battle_key != 'dokan_owner':
+            from tasks.WelfareDokan.welfare_flow import _battle
             _battle(self)
         else:
             self.run_general_battle(config, battle_key=battle_key)
@@ -432,30 +432,30 @@ class WelfareTask(ScriptTask):
     def switch_soul_in_dokan(self, switch_type: str = None):
         if switch_type is None:
             return
-        if self.conf.dokan_config.welfare_guild and switch_type == 'member':
+        if switch_type == 'member':
             if not self.switch_member_soul_done:
-                from tasks.Dokan.welfare_preset import select_welfare_preset
+                from tasks.WelfareDokan.welfare_preset import select_welfare_preset
                 select_welfare_preset(self)
                 self.switch_member_soul_done = True
             return
         switch_soul_dict = {
             'member': {
-                'group_team': self.config.dokan.dokan_member_switch_soul.switch_group_team,
-                'group_team_name': [self.config.dokan.dokan_member_switch_soul.group_name,
-                                    self.config.dokan.dokan_member_switch_soul.team_name]
+                'group_team': self.config.welfare_dokan.dokan_member_switch_soul.switch_group_team,
+                'group_team_name': [self.config.welfare_dokan.dokan_member_switch_soul.group_name,
+                                    self.config.welfare_dokan.dokan_member_switch_soul.team_name]
             },
             'owner': {
-                'group_team': self.config.dokan.dokan_owner_switch_soul.switch_group_team,
-                'group_team_name': [self.config.dokan.dokan_owner_switch_soul.group_name,
-                                    self.config.dokan.dokan_owner_switch_soul.team_name]
+                'group_team': self.config.welfare_dokan.dokan_owner_switch_soul.switch_group_team,
+                'group_team_name': [self.config.welfare_dokan.dokan_owner_switch_soul.group_name,
+                                    self.config.welfare_dokan.dokan_owner_switch_soul.team_name]
             }
         }
         switch_soul_done = getattr(self, f'switch_{switch_type}_soul_done', False)
         if switch_soul_done:
             return
         logger.hr('Start switch soul', 2)
-        from tasks.Dokan.welfare_preset import _open_records_in_dokan, _return_dokan_from_records
-        switch_soul = getattr(self.config.dokan, f'dokan_{switch_type}_switch_soul', None)
+        from tasks.WelfareDokan.welfare_preset import _open_records_in_dokan, _return_dokan_from_records
+        switch_soul = getattr(self.config.welfare_dokan, f'dokan_{switch_type}_switch_soul', None)
         if switch_soul is not None and switch_soul.enable_switch_by_name:
             logger.info(
                 f'Switch {switch_type} soul by name: '
@@ -490,43 +490,43 @@ class WelfareTask(ScriptTask):
         @rtype:
         """
         now = datetime.now()
-        run_time: Time = self.config.model.dokan.dokan_config.dokan_run_time
+        run_time: Time = self.config.model.welfare_dokan.dokan_config.dokan_run_time
         run_time_dt = datetime.combine(now.date(), run_time)
         if skip_today:
             if self.conf.dokan_config.monday_to_thursday and now.weekday() >= 4:  # 直接设置下周一的道馆时间
-                self.set_next_run(task="Dokan", server=False,
+                self.set_next_run(task="WelfareDokan", server=False,
                                   target=datetime.combine(now.date() + timedelta(days=7 - now.weekday()), run_time))
                 return
-            self.set_next_run(task="Dokan", server=False, target=datetime.combine(now.date() + timedelta(days=1), run_time))
+            self.set_next_run(task="WelfareDokan", server=False, target=datetime.combine(now.date() + timedelta(days=1), run_time))
             return
         # 道馆没有开启
         if not is_dokan_activated:
             # 在服务器时间之前,设置为服务器时间
             if now < run_time_dt:
-                self.set_next_run(task="Dokan", server=False, target=run_time_dt)
+                self.set_next_run(task="WelfareDokan", server=False, target=run_time_dt)
                 return
             # 在服务器时间之后,如超过1小时,则直接当作成功;未超过则当作失败
             if now - run_time_dt > timedelta(hours=1):
-                self.set_next_run(task="Dokan", server=False,
+                self.set_next_run(task="WelfareDokan", server=False,
                                   target=datetime.combine(now.date() + timedelta(days=1), run_time))
                 return
             # 时间在道馆开启时间附近，短间隔后重试（防止模板默认 1 天 failure_interval 跳过当天）
             retry_interval = self._intraday_retry_interval()
-            self.set_next_run(task="Dokan", server=False, target=now + retry_interval)
+            self.set_next_run(task="WelfareDokan", server=False, target=now + retry_interval)
             return
         # 道馆已开启
         # 如果打两次,当前是第一次,设置为短间隔后继续打第二次
-        if self.config.dokan.attack_count_config.remain_attack_count == 1 and \
-                self.config.dokan.attack_count_config.daily_attack_count == 2:
+        if self.config.welfare_dokan.attack_count_config.remain_attack_count == 1 and \
+                self.config.welfare_dokan.attack_count_config.daily_attack_count == 2:
             retry_interval = self._intraday_retry_interval()
-            self.set_next_run(task="Dokan", server=False, target=now + retry_interval)
+            self.set_next_run(task="WelfareDokan", server=False, target=now + retry_interval)
             return
         # 其余情况当作成功
-        self.set_next_run(task="Dokan", server=False, target=datetime.combine(now.date() + timedelta(days=1), run_time))
+        self.set_next_run(task="WelfareDokan", server=False, target=datetime.combine(now.date() + timedelta(days=1), run_time))
 
     def _intraday_retry_interval(self) -> timedelta:
         """获取当日道馆窗口内的短重试间隔，避免 failure_interval 配置为 1 天时直接跨天丢场次。"""
-        configured = self.config.dokan.scheduler.failure_interval
+        configured = self.config.welfare_dokan.scheduler.failure_interval
         if isinstance(configured, timedelta) and timedelta(seconds=0) < configured <= timedelta(minutes=30):
             return configured
         return timedelta(minutes=3)

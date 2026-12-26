@@ -115,11 +115,6 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
         pages.page_dokan_rank.connect(pages.page_dokan, pages.random_click, key="page_dokan_rank->page_dokan")
 
     def run(self):
-        if self.config.model.dokan.dokan_config.welfare_guild:
-            from tasks.Dokan.welfare_task import WelfareTask
-            runner = WelfareTask(self.config, self.device)
-            runner._battle_cooperation_prepared = getattr(self, '_battle_cooperation_prepared', False)
-            return runner.run()
         self.before_run()
         self.conf = self.config.model.dokan
         if self.conf.dokan_config.monday_to_thursday and datetime.now().weekday() >= 4:
