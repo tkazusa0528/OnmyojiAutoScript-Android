@@ -26,6 +26,7 @@ are listed; each keeps its original `roi_back` so it only matches where it belon
 """
 import tasks.GameUi.page as pages
 from module.logger import logger
+from tasks.BondlingFairyland.assets import BondlingFairylandAssets
 from tasks.Component.GeneralBattle.general_battle import GeneralBattle
 from tasks.Component.GeneralInvite.assets import GeneralInviteAssets
 from tasks.DyeTrials.assets import DyeTrialsAssets
@@ -58,6 +59,7 @@ class SemiAuto(GeneralBattle, GameUi):
             EternitySeaAssets.I_ETERNITY_SEA_FIRE,  # 永生之海
             FallenSunAssets.I_FALLEN_SUN_FIRE,  # 日轮之陨
             GoryouRealmAssets.I_GR_FIRE,  # 御灵
+            BondlingFairylandAssets.I_BALL_FIRE,  # 契灵讨伐「挑战」
             # 通用确认
             GlobalGameAssets.I_UI_CONFIRM,  # 弹窗「确定」
         )
