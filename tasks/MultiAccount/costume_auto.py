@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -115,6 +116,14 @@ _COURTYARD_ANCHOR_KEYS = (
     'I_MAIN_GOTO_FRIENDS',
     'I_MAIN_GOTO_GUILD',
     'I_MAIN_GOTO_TEAM',
+)
+
+# 卷轴闭合时底部 5 个图标不可见，补充右下角卷轴按钮作为庭院锚点
+_COURTYARD_SCROLL_KEYS = (
+    'I_LOGIN_SCROOLL_CLOSE',
+    'I_LOGIN_SCROOLL_CLOSE_DECADE',
+    'I_LOGIN_SCROOLL_OPEN',
+    'I_LOGIN_SCROOLL_OPEN_DECADE',
 )
 
 
@@ -277,12 +286,19 @@ def _score_snapshot(image: np.ndarray, snap: _RuleSnapshot, min_threshold: float
 
 
 def _is_in_courtyard(image: np.ndarray) -> bool:
-    """检查画面上是否存在不随庭院皮肤变化的通用庭院底部图标，避免在登录/过渡页误识别庭院皮肤。"""
+    """检查画面上是否存在通用庭院底部图标或右下角卷轴（兼容卷轴闭合态），避免在登录/过渡页误识别庭院皮肤。"""
     for key in _COURTYARD_ANCHOR_KEYS:
         rule = getattr(GameUiAssets, key, None)
         if not isinstance(rule, RuleImage):
             continue
         matched, _ = _score_snapshot(image, _snapshot_rule(rule), min_threshold=0.75)
+        if matched:
+            return True
+    for key in _COURTYARD_SCROLL_KEYS:
+        rule = getattr(RestartAssets, key, None)
+        if not isinstance(rule, RuleImage):
+            continue
+        matched, _ = _score_snapshot(image, _snapshot_rule(rule), min_threshold=0.7)
         if matched:
             return True
     return False
@@ -433,6 +449,24 @@ def apply_costume_assets(kind: str, costume_enum) -> None:
                 _apply_snapshot_to_rule(rule, snap, rp_roi_back=rp_roi_back)
 
 
+def _pick_single_costume(kind: str, raw_value):
+    """将配置值（可能是 list[Enum] 或单个 Enum）归一化为单个可用于资产查找的枚举值。"""
+    if isinstance(raw_value, (list, tuple)):
+        if len(raw_value) == 1:
+            return raw_value[0]
+        for item in raw_value:
+            if getattr(item, 'value', item) != 'auto':
+                return item
+        return raw_value[0] if raw_value else _DEFAULT_ENUM[kind]
+    return _DEFAULT_ENUM[kind] if raw_value is None else raw_value
+
+
+def _serialize_costume_value(val) -> str:
+    if isinstance(val, (list, tuple)):
+        return json.dumps([getattr(item, 'value', item) for item in val], ensure_ascii=False)
+    return getattr(val, 'value', str(val))
+
+
 class MultiAccountCostumeManager:
     """管理多账号日常运行期内的自动皮肤识别与结束恢复。"""
 
@@ -447,7 +481,7 @@ class MultiAccountCostumeManager:
     def _read_config_costumes(self) -> dict[str, object]:
         conf: CostumeConfig = self.config.model.global_game.costume_config
         return {
-            kind: getattr(conf, field_name)
+            kind: _pick_single_costume(kind, getattr(conf, field_name))
             for kind, field_name in _CONFIG_FIELD.items()
         }
 
@@ -458,7 +492,7 @@ class MultiAccountCostumeManager:
             return
         conf: CostumeConfig = self.config.model.global_game.costume_config
         progress.original_costume_config = {
-            field_name: getattr(conf, field_name).value
+            field_name: _serialize_costume_value(getattr(conf, field_name))
             for field_name in _CONFIG_FIELD.values()
         }
         self.config.save()
@@ -474,13 +508,39 @@ class MultiAccountCostumeManager:
             raw_val = original.get(field_name)
             if raw_val is None:
                 continue
-            try:
-                enum_val = _ENUM_CLASS[kind](raw_val)
-            except ValueError:
-                continue
-            setattr(conf, field_name, enum_val)
-            self._current[kind] = enum_val
-            apply_costume_assets(kind, enum_val)
+            enum_cls = _ENUM_CLASS[kind]
+            current_attr = getattr(conf, field_name, None)
+            if isinstance(current_attr, list):
+                if isinstance(raw_val, (list, tuple)):
+                    raw_items = list(raw_val)
+                elif isinstance(raw_val, str) and raw_val.strip().startswith('['):
+                    try:
+                        loaded = json.loads(raw_val)
+                        raw_items = loaded if isinstance(loaded, list) else [raw_val]
+                    except json.JSONDecodeError:
+                        raw_items = [raw_val]
+                else:
+                    raw_items = [raw_val]
+                enum_list = []
+                for item in raw_items:
+                    try:
+                        enum_list.append(enum_cls(item))
+                    except ValueError:
+                        continue
+                if not enum_list:
+                    continue
+                setattr(conf, field_name, enum_list)
+                single_val = _pick_single_costume(kind, enum_list)
+                self._current[kind] = single_val
+                apply_costume_assets(kind, single_val)
+            else:
+                try:
+                    enum_val = enum_cls(raw_val)
+                except ValueError:
+                    continue
+                setattr(conf, field_name, enum_val)
+                self._current[kind] = enum_val
+                apply_costume_assets(kind, enum_val)
         progress.original_costume_config = {}
         self.config.save()
         logger.info('MultiAccount: 已恢复原全局皮肤设置')
@@ -500,7 +560,8 @@ class MultiAccountCostumeManager:
         conf: CostumeConfig = self.config.model.global_game.costume_config
         field_name = _CONFIG_FIELD[kind]
         prev = self._current.get(kind)
-        setattr(conf, field_name, costume_enum)
+        current_attr = getattr(conf, field_name, None)
+        setattr(conf, field_name, [costume_enum] if isinstance(current_attr, list) else costume_enum)
         self._current[kind] = costume_enum
         apply_costume_assets(kind, costume_enum)
         self.detected[kind] = True
