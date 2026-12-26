@@ -518,6 +518,7 @@ class ScriptTask(GameUi):
                 return False
         if task_name == 'DemonEncounter':
             child.conf = self.config.demon_encounter
+            child.fight_boss = bool(self.config.multi_account.multi_account_config.demon_encounter_boss)
             if not child.check_time():
                 self.retry_at = self.config.demon_encounter.scheduler.next_run
                 logger.info('逢魔之时暂不可执行，保留当前账号进度，等待下次开放')

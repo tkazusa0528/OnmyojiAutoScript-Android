@@ -60,7 +60,7 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
         # 切换御魂
         soul_config = self.config.demon_encounter.demon_soul_config
         best_soul_config = self.config.demon_encounter.best_demon_soul_config
-        if soul_config.enable or best_soul_config.enable:
+        if getattr(self, 'fight_boss', True) and (soul_config.enable or best_soul_config.enable):
             self.goto_page(page_shikigami_records)
             self.checkout_soul()
         self.goto_page(page_rwt)
@@ -70,6 +70,11 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
             self.set_next_run(task='DemonEncounter', success=False, finish=True)
             raise TaskEnd('DemonEncounter')
         self.execute_lantern()
+        if not getattr(self, 'fight_boss', True):
+            logger.info('Skip demon encounter boss battle (only lantern enabled)')
+            self.goto_page(page_main)
+            self.set_next_run(task='DemonEncounter', success=True, finish=True)
+            raise TaskEnd('DemonEncounter')
         self.execute_boss()
         # 一天最多两次挑战机会, 打完一把回逢魔大地图扫一次次数, 还有(1/2)就再打一把
         self.goto_page(page_rwt)
