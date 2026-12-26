@@ -218,6 +218,11 @@ def _abandon(task):
         if task.appear(task.I_RYOU_DOKAN_FOUND_DOKAN) and task.get_current_page() != pages.page_dokan:
             task.goto_page(pages.page_dokan)
             continue
+        cur = task.get_current_page()
+        if cur in (pages.page_battle_prepare, pages.page_battle):
+            logger.info('福利寮放弃阶段检测到仍在战斗/备战中，先交给 _battle 收尾')
+            _battle(task)
+            continue
         try:
             if task.appear(task.I_RYOU_DOKAN_TOPPA_RANK):
                 task.click(task.C_DOKAN_TOPPA_RANK_CLOSE_AREA, interval=1.0)
