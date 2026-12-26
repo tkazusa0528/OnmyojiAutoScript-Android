@@ -379,6 +379,9 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
                         f'{lantern_types[i].name} -> {current_type.name}'
                     )
             self.device.click_record_clear()
+            if not getattr(self, 'fight_boss', True) and lantern_type != LanternClass.MAIL:
+                logger.info(f'Skip lantern {i} ({lantern_type.name}): alt mode only answers mail')
+                continue
             match lantern_type:
                 case LanternClass.BOX:
                     self._box(match_click[i])

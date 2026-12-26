@@ -463,13 +463,59 @@ class ScriptTask(GameUi, Summon, DailyTriflesAssets):
         if timeout_timer.reached():
             logger.info('Not have courtyard affairs, exit')
             return
+        enter_daily_timer = Timer(12).start()
         while True:
             self.screenshot()
             if self.appear(self.I_CHECK_IN_DAILY, interval=0.5):
                 break
+            if self.ui_reward_appear_click():
+                enter_daily_timer.reset()
+                continue
+            if self.appear_then_click(self.I_UI_CONFIRM, interval=1) or \
+                    self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1):
+                enter_daily_timer.reset()
+                continue
             if self.appear_then_click(self.I_ENTER_DAILY, interval=1):
                 continue
-        self.appear_then_click(self.I_ONE_COMPLETE, interval=1)
+            if enter_daily_timer.reached():
+                logger.warning('Enter daily courtyard affairs timed out')
+                self.goto_page(page_main)
+                return
+
+        # 一键完成闭环：防止奖励/确认弹窗吞掉点击或残留，结束后静默二次检查按钮状态
+        complete_timer = Timer(18).start()
+        settle_timer = Timer(2.5).start()
+        clicks = 0
+        popups_cleared = 0
+        while not complete_timer.reached():
+            self.screenshot()
+            if self.ui_reward_appear_click():
+                popups_cleared += 1
+                settle_timer.reset()
+                continue
+            if self.appear_then_click(self.I_UI_CONFIRM, interval=1) or \
+                    self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1):
+                popups_cleared += 1
+                settle_timer.reset()
+                continue
+            if clicks < 3 and self.appear_then_click(self.I_ONE_COMPLETE, interval=1.8):
+                clicks += 1
+                logger.info(f'Courtyard affairs click one-complete ({clicks}/3)')
+                settle_timer.reset()
+                continue
+            if settle_timer.reached():
+                # 二次检查：确认既没有残留弹窗也没有待点击的一键完成按钮
+                self.screenshot()
+                if self.appear(self.I_UI_REWARD, threshold=0.6) or \
+                        self.appear(self.I_UI_CONFIRM) or \
+                        self.appear(self.I_UI_CONFIRM_SAMLL):
+                    settle_timer.reset()
+                    continue
+                if clicks < 3 and self.appear(self.I_ONE_COMPLETE):
+                    settle_timer.reset()
+                    continue
+                break
+        logger.info(f'Courtyard affairs complete (clicks={clicks}, popups_cleared={popups_cleared})')
         self.goto_page(page_main)
         self.config.daily_trifles.done_record.courtyard_affairs_dt = datetime.now()
 

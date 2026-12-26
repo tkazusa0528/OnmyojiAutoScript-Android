@@ -53,7 +53,7 @@ class MultiAccountTaskConfig(ConfigBase):
     evo_assist_enable: bool = Field(default=False, title='启用觉醒协战识别', description='evo_assist_enable_help')
     evo_assist_name: str = Field(default='', title='觉醒协战式神名', description='evo_assist_name_help')
     demon_encounter: bool = Field(default=True, title='逢魔之时')
-    demon_encounter_boss: bool = Field(default=False, title='多账号打逢魔Boss', description='关闭时多账号仅执行现世逢魔，跳过逢魔首领战斗')
+    demon_encounter_boss: bool = Field(default=False, title='多账号打逢魔Boss', description='关闭时多账号仅点现世逢魔灯笼并只做答题，跳过宝箱与所有逢魔/鬼王/结界战斗')
     hunt: bool = Field(default=True, title='狩猎战')
     hunt_quick_exit: bool = Field(default=True, title='狩猎战快退(阴界/麒麟)', description='开启后多账号阴界之门过一层即退、麒麟出伤即退，提高轮换效率')
     collective_missions: bool = Field(default=True, title='集体任务')
