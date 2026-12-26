@@ -297,8 +297,7 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                 # 未找到该账号
                 if self.appear(self.I_SA_ACCOUNT_DROP_DOWN_ADD_ACCOUNT):
                     break
-                self.device.drag((640, 500), (640, 340), swipe_duration=0.5,
-                                 name='sa_account_list_scroll', point_random=(0, 0, 0, 0))
+                self.device.swipe((640, 500), (640, 340), duration=(0.5, 0.6), control_name='sa_account_list_scroll')
                 time.sleep(0.8)
         logger.info("account [ %s ] not found ", accountInfo.account)
         return False
