@@ -262,7 +262,7 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
         refresh_timer = Timer(280)
         while True:
             self.screenshot()
-            if self.appear(self.I_BOSS_DONE_CHECK) or self.appear(self.I_DE_WIN):
+            if self.appear(self.I_BOSS_DONE_CHECK) or self.appear(self.I_DE_WIN) or self.appear(self.I_BOSS_BACK_WHITE):
                 break
             if self.appear(self.I_BOSS_GATHER):
                 if not refresh_timer.started() or refresh_timer.reached():
@@ -301,13 +301,17 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
         if not (self.appear(self.I_BOSS_DONE_CHECK) or self.appear(self.I_DE_WIN)):
             return False
         title = ''.join(str(self.O_BOSS_RESULT_TITLE.ocr(self.device.image)).split())
-        return '通关评价' in title
+        if '通关评价' not in title:
+            logger.info(f'Boss result icon visible with OCR fallback (title={title!r})')
+        return True
 
     def _finish_boss_result(self):
-        """主动关闭胜利评价面板并返回地图，避免等待被面板遮挡的集结页。"""
+        """主动关闭胜利评价/奖励面板并返回地图，避免等待被面板遮挡或 OCR 漏检。"""
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             self.screenshot()
+            if self.ui_reward_appear_click():
+                continue
             if self._boss_result_visible():
                 logger.info('Demon boss victory evaluation visible; click settlement area to close')
                 self.click(self._battle_settlement_click(), interval=0.8)
@@ -318,6 +322,8 @@ class ScriptTask(GameUi, GeneralBattle, DemonEncounterAssets, SwitchSoul):
             if self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1):
                 continue
             if self.appear_then_click(self.I_BOSS_BACK_WHITE, interval=1):
+                continue
+            if self.appear_then_click(self.I_UI_BACK_RED, interval=1):
                 continue
             sleep(0.2)
         raise GameStuckError('Demon boss settlement did not return to encounter map within 60 seconds')
