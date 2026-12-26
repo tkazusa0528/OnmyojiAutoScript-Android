@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from tasks.Component.GeneralBattle.config_general_battle import GeneralBattleConfig
 from tasks.Component.SwitchSoul.switch_soul_config import SwitchSoulConfig
 from tasks.Component.config_base import ConfigBase, Time, dynamic_hide
-from tasks.Dokan.config import AttackAccountConfig, DokanBattleConfig, Scheduler
+from tasks.Dokan.config import AttackAccountConfig, AttackDokanMasterType, DokanBattleConfig, Scheduler
 
 
 class WelfareDokanConfig(BaseModel):
@@ -43,6 +43,13 @@ class WelfareSwitchSoulConfig(SwitchSoulConfig):
     hide_fields = dynamic_hide('enable', 'switch_group_team', 'enable_switch_by_name')
 
 
+class WelfareAttackAccountConfig(AttackAccountConfig):
+    attack_dokan_master: AttackDokanMasterType = Field(
+        default=AttackDokanMasterType.ATTACK_ZERO_ZERO,
+        description='attack_dokan_master_help',
+    )
+
+
 class WelfareDokan(ConfigBase):
     scheduler: Scheduler = Field(default_factory=Scheduler)
     dokan_config: WelfareDokanConfig = Field(default_factory=WelfareDokanConfig)
@@ -50,7 +57,7 @@ class WelfareDokan(ConfigBase):
     dokan_owner_battle_conf: DokanBattleConfig = Field(default_factory=DokanBattleConfig)
     dokan_member_switch_soul: WelfareSwitchSoulConfig = Field(default_factory=WelfareSwitchSoulConfig)
     dokan_owner_switch_soul: SwitchSoulConfig = Field(default_factory=SwitchSoulConfig)
-    attack_count_config: AttackAccountConfig = Field(default_factory=AttackAccountConfig)
+    attack_count_config: WelfareAttackAccountConfig = Field(default_factory=WelfareAttackAccountConfig)
     welfare_progress: WelfareProgress = Field(default_factory=WelfareProgress)
 
     hide_fields = dynamic_hide(
