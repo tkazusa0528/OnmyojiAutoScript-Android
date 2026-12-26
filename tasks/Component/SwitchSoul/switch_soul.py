@@ -86,26 +86,11 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
             }
             return match[team]
 
-        # 滑动至分组最上层(分组过多, 导致第一个分组显示不全)，随机化滑动时长与停顿
-        import random
-        cur_text = ""
-        while 1:
-            self.screenshot()
-            compare1 = self.O_SS_GROUP_NAME.detect_and_ocr(self.device.image)
-            ocr_text = str([result.ocr_text for result in compare1])
-            # 相等时 滑动到最上层
-            if cur_text == ocr_text:
-                break
-            cur_text = ocr_text
-            # 向上滑动
-            self.swipe(self.S_SS_GROUP_SWIPE_UP, duration=(0.45, 0.75))
-            # 等待滑动动画
-            sleep(round(random.uniform(0.5, 0.9), 2))
-
         if group < 1 or group > 7:
             raise ValueError('Switch soul_one group must be in [1-7]')
         if team < 1 or team > 4:
             raise ValueError('Switch soul_one team must be in [1-4]')
+        # 预设界面默认置顶，1~7 分组直接可见，无需先向上滑动
         # 这一步是选择组
         target_click, target_check = get_group_assets(group)
         # while 1:
