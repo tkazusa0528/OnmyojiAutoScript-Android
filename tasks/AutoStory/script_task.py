@@ -1,6 +1,8 @@
 import time
 import random
 
+from module.atom.click import RuleClick
+from module.atom.ocr import RuleOcr
 from module.exception import TaskEnd
 from module.logger import logger
 from tasks.AutoStory.assets import AutoStoryAssets
@@ -23,6 +25,33 @@ def handle_startup_popup(task) -> bool:
         task.device.click_record_clear()
         if task.appear_then_click(AutoStoryAssets.I_NEW_ONMYOJI_RED_CLOSE, interval=0.4):
             return True
+    return False
+
+
+STORY_CHAT_SKIP_OCR = RuleOcr(
+    roi=(790, 540, 150, 80),
+    area=(790, 540, 150, 80),
+    mode='Full',
+    method='Default',
+    keyword='跳过',
+    name='story_chat_skip_ocr',
+)
+STORY_CHAT_SKIP_CLICK = RuleClick(
+    roi_front=(835, 565, 70, 32),
+    roi_back=(835, 565, 70, 32),
+    name='story_chat_skip_ocr_click',
+    profile='High',
+)
+
+
+def _click_story_skip_fast(task) -> bool:
+    """优先模板匹配「跳过」；庭院皮肤透色或下移时用严格 OCR 兜底，点击间隔随机化。"""
+    interval = random.uniform(0.18, 0.38)
+    if task.appear_then_click(AutoStoryAssets.I_STORY_CHAT_SKIP, interval=interval):
+        return True
+    text = STORY_CHAT_SKIP_OCR.detect_text(task.device.image).replace(' ', '')
+    if '跳过' in text:
+        return task.click(STORY_CHAT_SKIP_CLICK, interval=interval)
     return False
 
 
@@ -82,7 +111,7 @@ class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
             while True:
                 self.screenshot()
                 self._handle_story_frame()
-                time.sleep(0.4)
+                time.sleep(random.uniform(0.15, 0.32))
         except _StoryFinished:
             logger.info('识别到庭院主界面或平安百物语页面，自动剧情结束')
             return True
@@ -145,7 +174,7 @@ class ScriptTask(GeneralBattle, GameUi, AutoStoryAssets):
             self._reset_story_entry()
             self._reset_story_idle()
             return
-        if self.appear_then_click(self.I_STORY_CHAT_SKIP, interval=0.4):
+        if _click_story_skip_fast(self):
             self._reset_story_entry()
             self._reset_story_idle()
             return
