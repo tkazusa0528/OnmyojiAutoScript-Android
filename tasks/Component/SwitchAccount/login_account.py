@@ -67,6 +67,11 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
         )
         results = ocr.detect_and_ocr(self.device.image)
         texts = [str(r.ocr_text).strip() for r in results if str(r.ocr_text).strip()]
+        if results:
+            try:
+                self._last_email_box_y = int(results[0].box.mean(axis=0)[1]) + 240
+            except Exception:
+                pass
         target = (accountInfo.account or '').strip()
         target_lower = target.lower()
         matched = False
@@ -229,36 +234,51 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
         logger.info("start selectAccount")
         self.O_SA_ACCOUNT_ACCOUNT_LIST.keyword = accountInfo.account
         self.O_SA_ACCOUNT_ACCOUNT_SELECTED.keyword = accountInfo.account
+        dropdown_ocr = RuleOcr(
+            roi=(340, 280, 580, 340),
+            area=(340, 280, 580, 340),
+            mode='Full',
+            method='Default',
+            keyword='',
+            name='sa_account_dropdown_ocr',
+        )
         # 正常情况一次就行,但防不住OCR搞幺蛾子 保险起见 多来几次吧 反正挂机不差这点
         for i in range(3):
-            while 1:
+            open_tries = 0
+            for _ in range(12):
                 self.screenshot()
                 if self.appear(self.I_SA_ACCOUNT_DROP_DOWN_CLOSED):
-                    if self.ocr_appear(self.O_SA_ACCOUNT_ACCOUNT_SELECTED):
+                    if self._is_account_selected(accountInfo):
                         return True
                     self.ui_click_until_disappear(self.I_SA_ACCOUNT_DROP_DOWN_CLOSED,
                                                   interval=1.5)
                     continue
 
+                if self.ocr_appear(O_SA_LOGIN_BTN_OCR) and open_tries == 0:
+                    open_tries += 1
+                    drop_y = getattr(self, '_last_email_box_y', 285)
+                    logger.info('账号下拉框未展开，点击右侧下拉按钮 (865, %s)', drop_y)
+                    self.device.click(x=865, y=drop_y, control_name='sa_account_dropdown_fallback')
+                    time.sleep(1.0)
+                    continue
+
                 # 账号列表已打开状态
-                ocrRes = self.O_SA_ACCOUNT_ACCOUNT_LIST.detect_and_ocr(self.device.image)
+                ocrRes = dropdown_ocr.detect_and_ocr(self.device.image)
+                ocrTexts = [str(ocrResItem.ocr_text).strip() for ocrResItem in ocrRes if str(ocrResItem.ocr_text).strip()]
+                logger.info('账号下拉列表识别结果: %s', ocrTexts)
 
                 # 找到该账号
-                for index, ocr_account in enumerate([ocrResItem.ocr_text for ocrResItem in ocrRes]):
-                    if not accountInfo.is_account_alias(ocr_account):
+                for ocrResItem in ocrRes:
+                    ocr_account = str(ocrResItem.ocr_text).strip()
+                    clean_account = ocr_account.replace(' ', '')
+                    if clean_account.lower() != accountInfo.account.strip().lower() and not accountInfo.is_account_alias(clean_account):
                         continue
-                    # if accountInfo.account in [ocrResItem.ocr_text for ocrResItem in ocrRes]:
-                    #     index = [ocrResItem.ocr_text for ocrResItem in ocrRes].index(accountInfo.account)
-                    ocrResBoxList = [ocrResItem.box for ocrResItem in ocrRes]
-                    self.O_SA_ACCOUNT_ACCOUNT_LIST.area = [
-                        self.O_SA_ACCOUNT_ACCOUNT_LIST.roi[0] + ocrResBoxList[index][0][
-                            0],
-                        self.O_SA_ACCOUNT_ACCOUNT_LIST.roi[1] + ocrResBoxList[index][0][
-                            1],
-                        ocrResBoxList[index][1][0] - ocrResBoxList[index][0][0],
-                        ocrResBoxList[index][2][1] - ocrResBoxList[index][1][1]]
-                    time.sleep(1)
-                    self.click(self.O_SA_ACCOUNT_ACCOUNT_LIST)
+                    box_x, box_y = ocrResItem.box.mean(axis=0)
+                    cx = int(dropdown_ocr.roi[0] + box_x)
+                    cy = int(dropdown_ocr.roi[1] + box_y)
+                    logger.info('在下拉列表中命中目标账号 %s -> (%d, %d)', ocr_account, cx, cy)
+                    self.device.click(x=cx, y=cy, control_name='sa_account_dropdown_item')
+                    time.sleep(1.0)
                     logger.info("account [ %s ] found", accountInfo.account)
                     return True
 
