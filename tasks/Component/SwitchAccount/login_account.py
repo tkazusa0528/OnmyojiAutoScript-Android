@@ -12,8 +12,65 @@ from tasks.Component.SwitchAccount.switch_account_config import AccountInfo
 from tasks.Restart.assets import RestartAssets
 from tasks.base_task import BaseTask
 
+O_SA_NETEASE_GAME_TITLE = RuleOcr(
+    roi=(360, 80, 560, 220),
+    area=(360, 80, 560, 220),
+    mode='Full',
+    method='Default',
+    keyword='网易游戏',
+    name='sa_netease_game_title_ocr',
+)
+O_SA_OTHER_ACCOUNT_LOGIN = RuleOcr(
+    roi=(420, 540, 440, 100),
+    area=(420, 540, 440, 100),
+    mode='Full',
+    method='Default',
+    keyword='其他账号登录',
+    name='sa_other_account_login_ocr',
+)
+O_SA_LOGIN_BTN_OCR = RuleOcr(
+    roi=(360, 415, 560, 95),
+    area=(360, 415, 560, 95),
+    mode='Full',
+    method='Default',
+    keyword='登录',
+    name='sa_login_btn_ocr',
+)
+O_SA_SWITCH_ACCOUNT_BTN = RuleOcr(
+    roi=(800, 0, 480, 320),
+    area=(800, 0, 480, 320),
+    mode='Full',
+    method='Default',
+    keyword='切换账号',
+    name='sa_switch_account_btn_ocr',
+)
+
 
 class LoginAccount(BaseTask, SwitchAccountAssets):
+
+    def _netease_logo_visible(self) -> bool:
+        return (self.appear(self.I_SA_NETEASE_GAME_LOGO)
+                or self.ocr_appear(O_SA_OTHER_ACCOUNT_LOGIN)
+                or self.ocr_appear(O_SA_NETEASE_GAME_TITLE))
+
+    def _switch_account_btn_visible(self) -> bool:
+        return self.appear(self.I_SA_SWITCH_ACCOUNT_BTN) or self.ocr_appear(O_SA_SWITCH_ACCOUNT_BTN)
+
+    def _is_account_selected(self, accountInfo: AccountInfo) -> bool:
+        ocr = RuleOcr(
+            roi=(300, 220, 680, 170),
+            area=(300, 220, 680, 170),
+            mode='Full',
+            method='Default',
+            keyword=accountInfo.account,
+            name='sa_account_selected_full',
+        )
+        return bool(self.ocr_appear(ocr))
+
+    def _login_form_visible(self) -> bool:
+        return (self.appear(RestartAssets.I_LOGIN_8)
+                or self.ocr_appear(RestartAssets.O_LOGIN_ENTER_GAME)
+                or self.ocr_appear(RestartAssets.O_LOGIN_ENTER_GAME_OLD))
 
     def get_svr_name(self):
         self.screenshot()
@@ -232,9 +289,17 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                     False   未找到相应角色
         @rtype:bool
         """
-        self.screenshot()
-        #
-        if not (self.appear(RestartAssets.I_LOGIN_8) or self.appear(self.I_SA_NETEASE_GAME_LOGO)):
+        ready = False
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            self.screenshot()
+            if (self._login_form_visible()
+                    or self._netease_logo_visible()
+                    or self._switch_account_btn_visible()):
+                ready = True
+                break
+            time.sleep(0.5)
+        if not ready:
             logger.error("Unknown Page,%s %s Login Failed", accountInfo.character, accountInfo.svr)
             return False
 
@@ -256,13 +321,13 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                 self.ui_click_until_disappear(btn)
                 isAccountLogon = True
                 continue
-            # 处于选择账号界面
-            if self.appear(self.I_SA_NETEASE_GAME_LOGO) and not self.appear(self.I_SA_LOGIN_FORM_APPLE):
+            # 处于选择账号界面（已点击登录按钮后不再被加载提示误判回选号）
+            if not isAccountLogon and self._netease_logo_visible() and not self.appear(self.I_SA_LOGIN_FORM_APPLE):
                 if not accountInfo.account:
                     logger.error("param account is None,cannot switch account")
                     return False
                 # 当前选择账号不是account
-                if not self.ocr_appear(self.O_SA_ACCOUNT_ACCOUNT_SELECTED):
+                if not self._is_account_selected(accountInfo):
                     # 没有找到account
                     if not self.selectAccount(accountInfo):
                         self.ui_click_until_disappear(self.C_SA_LOGIN_FORM_ACCOUNT_CLOSE_BTN,
@@ -270,10 +335,12 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                         return False
                     # selectAccount 后更新图片
                     self.screenshot()
-                self.ui_click(self.I_SA_ACCOUNT_LOGIN_BTN, stop=self.I_SA_LOGIN_FORM_APPLE, interval=1)
+                if self.appear_then_click(self.I_SA_ACCOUNT_LOGIN_BTN, interval=1) or self.ocr_appear_click(O_SA_LOGIN_BTN_OCR, interval=1):
+                    isAccountLogon = True
+                    time.sleep(1.5)
                 continue
             # 在用户中心界面
-            if self.appear(self.I_SA_SWITCH_ACCOUNT_BTN):
+            if self._switch_account_btn_visible():
                 # 如果当前已登录用户就是account
                 ocrRes = self.O_SA_LOGIN_FORM_USER_CENTER_ACCOUNT.ocr_single(self.device.image)
                 # NOTE 由于邮箱账号@符号极易被误识别为其他,故对账号信息做预处理 便于比对
@@ -284,12 +351,12 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                                                   stop=self.I_SA_SWITCH_ACCOUNT_BTN)
                     continue
                 #
-                if self.ui_click(self.I_SA_SWITCH_ACCOUNT_BTN, self.I_SA_NETEASE_GAME_LOGO):
-                    isAccountLogon = False
-                    continue
+                if not self.appear_then_click(self.I_SA_SWITCH_ACCOUNT_BTN, interval=2):
+                    self.ocr_appear_click(O_SA_SWITCH_ACCOUNT_BTN, interval=2)
+                isAccountLogon = False
                 continue
             # 在游戏登录界面 不在用户中心 不在切换账号界面
-            if not (self.appear(self.I_SA_NETEASE_GAME_LOGO) or self.appear(self.I_SA_SWITCH_ACCOUNT_BTN)):
+            if not (self._netease_logo_visible() or self._switch_account_btn_visible()):
                 # 判断是否已经账号登录
                 if not isAccountLogon:
                     self.click(self.C_SA_LOGIN_FORM_USER_CENTER)

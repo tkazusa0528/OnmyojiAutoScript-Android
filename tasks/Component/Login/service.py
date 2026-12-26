@@ -1,6 +1,7 @@
 # This Python file uses the following encoding: utf-8
 # @author runhey
 # github https://github.com/runhey
+from module.atom.ocr import RuleOcr
 from module.base.timer import Timer
 from module.exception import RequestHumanTakeover, GameTooManyClickError, GameStuckError
 from module.logger import logger
@@ -11,6 +12,31 @@ from tasks.base_task import BaseTask
 
 # 登录期间 MPay 弹窗「关掉又重弹」的容忍上限，超过说明回车已走不出去，交 Restart 重建
 DESKTOP_MPAY_CLOSE_LIMIT = 5
+
+O_NETEASE_LOGIN_TITLE = RuleOcr(
+    roi=(360, 80, 560, 200),
+    area=(360, 80, 560, 200),
+    mode='Full',
+    method='Default',
+    keyword='网易游戏',
+    name='login_netease_title',
+)
+O_NETEASE_OTHER_ACCOUNT_LOGIN = RuleOcr(
+    roi=(420, 540, 440, 100),
+    area=(420, 540, 440, 100),
+    mode='Full',
+    method='Default',
+    keyword='其他账号登录',
+    name='login_netease_other_account',
+)
+O_NETEASE_LOGIN_BTN = RuleOcr(
+    roi=(360, 415, 560, 95),
+    area=(360, 415, 560, 95),
+    mode='Full',
+    method='Default',
+    keyword='登录',
+    name='login_netease_btn',
+)
 
 
 class LoginService(
@@ -180,10 +206,29 @@ class LoginService(
                 logger.info('Cancel switch from early server to normal server')
                 continue
 
+            from tasks.Component.SwitchAccount.assets import SwitchAccountAssets as saa
+            if self.appear(saa.I_SA_NETEASE_GAME_LOGO):
+                skip_login_animation = False
+                if self.appear(saa.I_SA_LOGIN_FORM_APPLE):
+                    if self.appear_then_click(saa.I_SA_LOGIN_FORM_ANDROID, interval=2):
+                        logger.info('Select Android platform in NetEase login popup')
+                    continue
+                if self.appear_then_click(saa.I_SA_ACCOUNT_LOGIN_BTN, interval=2):
+                    logger.info('Click NetEase account login button')
+                continue
+
             if self.appear(self.I_LOGIN_8, interval=0.6): # 进入登录页面后不再处理登录动画逻辑
                 skip_login_animation = False
             if skip_login_animation:
                 if self.ocr_appear_click(self.O_LOGIN_ANIMATION_SKIP, interval=2.5):  # 点击跳过登录动画
+                    continue
+                if (self.ocr_appear(O_NETEASE_OTHER_ACCOUNT_LOGIN, interval=2.5)
+                        or self.ocr_appear(O_NETEASE_LOGIN_TITLE, interval=2.5)):
+                    if self.appear(saa.I_SA_LOGIN_FORM_APPLE):
+                        if self.appear_then_click(saa.I_SA_LOGIN_FORM_ANDROID, interval=2):
+                            logger.info('Select Android platform in NetEase login popup (OCR)')
+                    elif self.ocr_appear_click(O_NETEASE_LOGIN_BTN, interval=2):
+                        logger.info('Click NetEase account login button (OCR)')
                     continue
                 self.click(self.C_LOGIN_ANIMATION_CENTER, interval=5)  # 点击上方空白区触发跳过显示，避免误触庭院中央装饰
 

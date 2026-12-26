@@ -84,8 +84,11 @@ class DailyAccountSwitch(SwitchAccount):
                 cur_page = self.get_current_page()
 
         if cur_page != page_login and cur_page != page_main:
-            self.goto_page(page_main)
-            cur_page = self.get_current_page()
+            if self._netease_logo_visible() or self._switch_account_btn_visible():
+                cur_page = page_login
+            else:
+                self.goto_page(page_main)
+                cur_page = self.get_current_page()
         if cur_page == page_main:
             self.exitGame()
 
