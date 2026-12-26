@@ -98,7 +98,7 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
                 break
             cur_text = ocr_text
             # 向上滑动
-            self.swipe(self.S_SS_GROUP_SWIPE_UP, duration=round(random.uniform(0.35, 0.75), 2))
+            self.swipe(self.S_SS_GROUP_SWIPE_UP)
             # 等待滑动动画
             sleep(round(random.uniform(0.5, 0.9), 2))
 
@@ -192,7 +192,7 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
         for swipe_rule in (first_swipe, second_swipe):
             last_text = prev_text
             for _ in range(max_swipes_per_dir):
-                self.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                self.swipe(swipe_rule)
                 sleep(round(random.uniform(0.7, 1.3), 2))
                 found, curr_text = _has_target()
                 if found:

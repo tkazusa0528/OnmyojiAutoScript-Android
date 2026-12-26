@@ -28,7 +28,7 @@ def _find_name(task, rule, target, swipe, attempts, fallback_swipe=None):
                 break
             prev_text = curr_text
             if attempt + 1 < attempts:
-                task.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                task.swipe(swipe_rule)
                 time.sleep(round(random.uniform(0.6, 1.1), 2))
     raise RequestHumanTakeover('未找到福利寮预设分组或队伍')
 
@@ -50,7 +50,7 @@ def _select_group(task, target):
                 break
             prev_text = curr_text
             if attempt + 1 < 8:
-                task.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                task.swipe(swipe_rule)
                 time.sleep(round(random.uniform(0.6, 1.1), 2))
     raise RequestHumanTakeover(f'未找到右侧预设分组 {target}')
 
