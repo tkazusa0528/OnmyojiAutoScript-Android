@@ -55,24 +55,48 @@ def register_beginner_main(task):
     page.recognizer = any_of(page.recognizer, is_beginner_courtyard_main)
 
 
-def handle_beginner_battle_controls(task) -> bool:
-    """新手战斗中检测到手动或一倍速时切为自动与二倍速；确认后不再重复 OCR。"""
+def handle_beginner_battle_controls(task, max_auto_attempts: int = 0) -> bool:
+    """新手战斗中检测到手动或一倍速时切为自动与二倍速；确认后不再重复 OCR。
+
+    max_auto_attempts > 0 时，连续点击“手动”超过上限仍未切换则视为当前回合锁定手动，
+    冷却 15 秒后再尝试，避免序章强制手动教学战无限空点左下角。
+    """
     if not getattr(task, '_beginner_auto_confirmed', False):
-        text = task.O_BATTLE_HAND.ocr(task.device.image).strip()
-        if text == task.O_BATTLE_HAND.keyword:
-            if task.click(task.O_BATTLE_HAND, interval=0.8):
-                logger.info('15级起号：战斗中检测到手动模式，切换为自动')
-            return True
-        if text == task.O_BATTLE_AUTO.keyword:
-            task._beginner_auto_confirmed = True
+        now = time.monotonic()
+        if now >= getattr(task, '_beginner_auto_cooldown_until', 0):
+            text = task.O_BATTLE_HAND.ocr(task.device.image).strip()
+            if text == task.O_BATTLE_HAND.keyword:
+                attempts = getattr(task, '_beginner_auto_attempts', 0)
+                if max_auto_attempts > 0 and attempts >= max_auto_attempts:
+                    task._beginner_auto_attempts = 0
+                    task._beginner_auto_cooldown_until = now + 15.0
+                    logger.info('15级起号：当前战斗锁定手动模式，暂缓切换自动并继续手动操作')
+                else:
+                    if task.click(task.O_BATTLE_HAND, interval=0.8):
+                        task._beginner_auto_attempts = attempts + 1
+                        logger.info('15级起号：战斗中检测到手动模式，切换为自动')
+                    return True
+            elif text == task.O_BATTLE_AUTO.keyword:
+                task._beginner_auto_confirmed = True
+                task._beginner_auto_attempts = 0
     if not getattr(task, '_beginner_speed_confirmed', False):
-        speed = BorrowShikigamiAssets.O_BATTLE_SPEED_1.ocr(task.device.image)
-        if speed == 1:
-            if task.click(BorrowShikigamiAssets.O_BATTLE_SPEED_1, interval=1):
-                logger.info('15级起号：战斗中检测到一倍速，切换为二倍速')
-            return True
-        if speed == 2:
-            task._beginner_speed_confirmed = True
+        now = time.monotonic()
+        if now >= getattr(task, '_beginner_auto_cooldown_until', 0):
+            speed = BorrowShikigamiAssets.O_BATTLE_SPEED_1.ocr(task.device.image)
+            if speed == 1:
+                attempts = getattr(task, '_beginner_speed_attempts', 0)
+                if max_auto_attempts > 0 and attempts >= max_auto_attempts:
+                    task._beginner_speed_attempts = 0
+                    task._beginner_auto_cooldown_until = now + 15.0
+                    logger.info('15级起号：当前战斗锁定一倍速，暂缓切换二倍速并继续手动操作')
+                else:
+                    if task.click(BorrowShikigamiAssets.O_BATTLE_SPEED_1, interval=1):
+                        task._beginner_speed_attempts = attempts + 1
+                        logger.info('15级起号：战斗中检测到一倍速，切换为二倍速')
+                    return True
+            elif speed == 2:
+                task._beginner_speed_confirmed = True
+                task._beginner_speed_attempts = 0
     return False
 
 
@@ -118,6 +142,20 @@ GUIDE_TAP_CONTINUE_CLICK = RuleClick(
     roi_front=(560, 470, 160, 45),
     roi_back=(560, 470, 160, 45),
     name='beginner_guide_tap_continue_click',
+    profile='High',
+)
+BLANK_AREA_CLOSE_OCR = RuleOcr(
+    roi=(500, 640, 280, 65),
+    area=(500, 640, 280, 65),
+    mode='Full',
+    method='Default',
+    keyword='点击空白处关闭',
+    name='beginner_blank_area_close',
+)
+BLANK_AREA_CLOSE_CLICK = RuleClick(
+    roi_front=(560, 650, 160, 45),
+    roi_back=(560, 650, 160, 45),
+    name='beginner_blank_area_close_click',
     profile='High',
 )
 SCROLL_TEAM_OCR = RuleOcr(
@@ -166,6 +204,10 @@ def handle_leveling_popup(task) -> bool:
         if _ocr_popup_contains(task, GUIDE_TAP_CONTINUE_OCR):
             logger.info('15级起号：检测到小白引导「点击任意位置继续」，点击继续')
             task.click(GUIDE_TAP_CONTINUE_CLICK, interval=1)
+            return True
+        if _ocr_popup_contains(task, BLANK_AREA_CLOSE_OCR):
+            logger.info('15级起号：检测到新功能开启「点击空白处关闭」，点击关闭')
+            task.click(BLANK_AREA_CLOSE_CLICK, interval=1)
             return True
     if task.appear(BorrowShikigamiAssets.I_AUDIO_PACK_POPUP):
         task.appear_then_click(

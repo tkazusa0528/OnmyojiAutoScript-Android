@@ -241,8 +241,8 @@ class PrologueMixin:
             self._prologue_enemy_clicks = 0
             return False
 
-        # 0. 可切换自动/二倍速时优先开启（如 3 级剧情战等非强制手动回合）
-        if handle_beginner_battle_controls(self):
+        # 0. 可切换自动/二倍速时优先开启；强制手动教学战连续点 2 次未切自动则冷却 15s，避免死循环
+        if handle_beginner_battle_controls(self, max_auto_attempts=2):
             self._prologue_enemy_clicks = 0
             return True
 

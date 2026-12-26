@@ -209,13 +209,28 @@ class ScriptTask(PrologueMixin, AutoStoryTask, BorrowShikigamiAssets):
         level = self.read_account_level() if self._on_courtyard_main() else None
         if level is not None and level >= 15:
             return True
-        if ((level is None or level < 7)
-                and not self.appear(self.I_BEGINNER_EVENT_PAGE)
-                and (self.appear(self.I_STORY_BACK)
-                or self.appear(self.I_STORY_CHAT_1))):
+        while level is None or level < 7:
+            if self.appear(self.I_BEGINNER_EVENT_PAGE):
+                break
+            has_story = self.appear(self.I_STORY_BACK) or self.appear(self.I_STORY_CHAT_1)
+            if not has_story and self._on_courtyard_main():
+                # 刚回庭院时剧情气泡可能延迟出现，短等确认后再决定是否切探索
+                wait_story = Timer(2.0).start()
+                while not wait_story.reached():
+                    self.screenshot()
+                    if self.appear(self.I_STORY_BACK) or self.appear(self.I_STORY_CHAT_1):
+                        has_story = True
+                        break
+                    time.sleep(0.3)
+            if not has_story:
+                break
             logger.info('15级起号：推进新号剧情')
             if not self.run_story():
                 return False
+            self.screenshot()
+            level = self.read_account_level() if self._on_courtyard_main() else None
+            if level is not None and level >= 15:
+                return True
         if not self.ensure_level_seven():
             return False
         logger.info('15级起号：进入新手特权借用待宵姑获鸟')
