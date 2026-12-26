@@ -242,6 +242,8 @@ async def android_tool_start(name: str = '', config: str = ''):
     工具与调度进程互斥：先停下所有脚本进程，再拉工具。工具名未知直接 400，宿主据此
     把按钮置灰，而不是让人对着一个永远不动的画面等。
     """
+    if name == 'daemon' and 'semi_auto' in tool_names():
+        name = 'semi_auto'
     if name not in tool_names():
         return JSONResponse(
             {'ok': False, 'error': f'unknown tool: {name}', 'tools': tool_names()}, status_code=400)
