@@ -30,7 +30,7 @@ class MultiAccountInfo(AccountInfo):
     enable: bool = Field(default=True, title='启用账号')
     is_main: bool = Field(default=False, title='主账号')
     evo_count: int = Field(default=15, ge=1, title='觉醒挑战次数')
-    evo_layer: Layer = Field(default=Layer.TEN, title='觉醒层数')
+    evo_layer: Layer = Field(default=Layer.ONE, title='觉醒层数')
     evo_soul_buff_enable: bool = Field(default=False, title='开启觉醒加成')
     evo_role: AwakeningRole = Field(default=AwakeningRole.ALONE, title='觉醒身份')
     friend_list: MultiLine = Field(default='', title='觉醒邀请好友', description='invite_friend_list_help')
