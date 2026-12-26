@@ -16,7 +16,7 @@ class ConfigManual:
         > ActivityShikigami > MartialArts > WantedQuests
         > BondlingFairyland > EvoZone > GoryouRealm > HeroTest > FindJade > AutoStory > ExplorationFight > CustomTask
         > CollectiveMissions
-        > Pets > TalismanPass > Delegation > Hyakkiyakou
+        > Pets > TalismanPass > Delegation
         > Secret > WeeklyTrifles > MysteryShop > Duel > Chess > DraftDuel
         > TrueOrochi > WeeklyPurchase
         > MetaDemonTicket > MetaDemon > FrogBoss > FrogChallenge > FloatParade > LBS > Quiz > KittyShop > DyeTrials > MemoryScrolls > GuguArtStudio > IbukiArena
