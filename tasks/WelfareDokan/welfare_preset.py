@@ -1,5 +1,6 @@
 """Bounded selection and confirmation of the configured welfare preset."""
 
+import random
 import time
 
 from module.atom.ocr import RuleOcr
@@ -8,35 +9,49 @@ from module.logger import logger
 from tasks.Dokan import page as pages
 
 
-def _find_name(task, rule, target, swipe, attempts):
-    for attempt in range(attempts):
-        task.device.stuck_record_clear()
-        task.device.click_record_clear()
-        task.screenshot()
-        matches = [item for item in rule.detect_and_ocr(task.device.image, logDisplay=False)
-                   if item.ocr_text.strip() == target]
-        if len(matches) == 1:
-            return matches[0]
-        if len(matches) > 1:
-            raise RequestHumanTakeover('预设名称重复，无法确定目标')
-        if attempt + 1 < attempts:
-            task.swipe(swipe)
-            time.sleep(0.8)
+def _find_name(task, rule, target, swipe, attempts, fallback_swipe=None):
+    swipes = [swipe] + ([fallback_swipe] if fallback_swipe is not None else [])
+    for swipe_rule in swipes:
+        prev_text = None
+        for attempt in range(attempts):
+            task.device.stuck_record_clear()
+            task.device.click_record_clear()
+            task.screenshot()
+            results = rule.detect_and_ocr(task.device.image, logDisplay=False)
+            curr_text = str([item.ocr_text for item in results])
+            matches = [item for item in results if item.ocr_text.strip() == target]
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                raise RequestHumanTakeover('预设名称重复，无法确定目标')
+            if prev_text is not None and curr_text == prev_text:
+                break
+            prev_text = curr_text
+            if attempt + 1 < attempts:
+                task.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                time.sleep(round(random.uniform(0.6, 1.1), 2))
     raise RequestHumanTakeover('未找到福利寮预设分组或队伍')
 
 
 def _select_group(task, target):
-    """在右侧分组列表中找到并点击目标分组。"""
-    for attempt in range(8):
-        task.device.stuck_record_clear()
-        task.device.click_record_clear()
-        task.screenshot()
-        task.O_SS_GROUP_NAME.keyword = target
-        if task.ocr_appear_click(task.O_SS_GROUP_NAME, interval=0.8):
-            return
-        if attempt + 1 < 8:
-            task.swipe(task.S_SS_GROUP_SWIPE_UP)
-            time.sleep(0.8)
+    """在右侧分组列表中找到并点击目标分组：优先当前屏直接点击，未命中再双向渐进滑动。"""
+    for swipe_rule in (task.S_SS_GROUP_SWIPE_DOWN, task.S_SS_GROUP_SWIPE_UP):
+        prev_text = None
+        for attempt in range(8):
+            task.device.stuck_record_clear()
+            task.device.click_record_clear()
+            task.screenshot()
+            results = task.O_SS_GROUP_NAME.detect_and_ocr(task.device.image, logDisplay=False)
+            curr_text = str([item.ocr_text for item in results])
+            task.O_SS_GROUP_NAME.keyword = target
+            if task.ocr_appear_click(task.O_SS_GROUP_NAME, interval=0.8):
+                return
+            if prev_text is not None and curr_text == prev_text:
+                break
+            prev_text = curr_text
+            if attempt + 1 < 8:
+                task.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                time.sleep(round(random.uniform(0.6, 1.1), 2))
     raise RequestHumanTakeover(f'未找到右侧预设分组 {target}')
 
 
@@ -88,7 +103,7 @@ def _return_dokan_from_records(task) -> None:
 
 
 def select_welfare_preset(task):
-    setting = task.config.dokan.dokan_member_switch_soul
+    setting = task.config.welfare_dokan.dokan_member_switch_soul
     validate_welfare_preset(setting)
     _open_records_in_dokan(task)
     for _ in range(15):
@@ -102,7 +117,8 @@ def select_welfare_preset(task):
     _select_group(task, setting.group_name)
     logger.info(f'右侧已选择预设分组 {setting.group_name}')
     time.sleep(0.8)
-    team = _find_name(task, task.O_SS_TEAM_NAME, setting.team_name, task.S_SS_TEAM_SWIPE_UP, 6)
+    team = _find_name(task, task.O_SS_TEAM_NAME, setting.team_name, task.S_SS_TEAM_SWIPE_UP, 6,
+                      fallback_swipe=task.S_SS_TEAM_SWIPE_DOWN)
     toast = RuleOcr(roi=(370, 210, 540, 60), area=(370, 210, 540, 60),
                     mode='Single', method='Default', keyword='', name='welfare_preset_result')
     # Ensure an old generic confirmation cannot be mistaken for this click.

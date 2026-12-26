@@ -86,7 +86,8 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
             }
             return match[team]
 
-        # 滑动至分组最上层(分組過多, 导致第一个分组显示不全)
+        # 滑动至分组最上层(分组过多, 导致第一个分组显示不全)，随机化滑动时长与停顿
+        import random
         cur_text = ""
         while 1:
             self.screenshot()
@@ -97,9 +98,9 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
                 break
             cur_text = ocr_text
             # 向上滑动
-            self.swipe(self.S_SS_GROUP_SWIPE_UP, 1.5)
+            self.swipe(self.S_SS_GROUP_SWIPE_UP, duration=round(random.uniform(0.35, 0.75), 2))
             # 等待滑动动画
-            sleep(0.5)
+            sleep(round(random.uniform(0.5, 0.9), 2))
 
         if group < 1 or group > 7:
             raise ValueError('Switch soul_one group must be in [1-7]')
@@ -173,39 +174,49 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
             self.click_preset()
             self.switch_soul_by_name(groupName, teamName)
 
+    def _find_ocr_item_with_swipe(self, ocr_rule, target_name: str, first_swipe, second_swipe,
+                                  max_swipes_per_dir: int = 8) -> bool:
+        """先检查当前屏是否已存在目标；仅在未命中时按随机化短停顿渐进滑动查找，避免每次无脑划到顶。"""
+        import random
+
+        def _has_target() -> tuple[bool, str]:
+            self.screenshot()
+            results = ocr_rule.detect_and_ocr(self.device.image)
+            texts = [result.ocr_text for result in results]
+            return bool(set(texts).intersection({target_name})), str(texts)
+
+        found, prev_text = _has_target()
+        if found:
+            return True
+
+        for swipe_rule in (first_swipe, second_swipe):
+            last_text = prev_text
+            for _ in range(max_swipes_per_dir):
+                self.swipe(swipe_rule, duration=round(random.uniform(0.35, 0.75), 2))
+                sleep(round(random.uniform(0.7, 1.3), 2))
+                found, curr_text = _has_target()
+                if found:
+                    return True
+                if curr_text == last_text:
+                    break
+                last_text = curr_text
+            prev_text = last_text
+        return False
+
     def switch_soul_by_name(self, groupName, teamName):
         """
         保证在式神录的界面
         :return:
         """
         logger.hr('Switch soul by name')
-        # 滑动至分组最上层
-        last_group_text = ''
-        while 1:
-            self.screenshot()
-            compare1 = self.O_SS_GROUP_NAME.detect_and_ocr(self.device.image)
-            now_group_text = str([result.ocr_text for result in compare1])
-            if now_group_text == last_group_text:
-                break
-            self.swipe(self.S_SS_GROUP_SWIPE_UP, 2)
-            sleep(2.5)
-            last_group_text = now_group_text
-        logger.info('Swipe to top of group')
-
-        # 判断有无目标分组
-        while 1:
-            self.screenshot()
-            # 获取当前分组名
-            results = self.O_SS_GROUP_NAME.detect_and_ocr(self.device.image)
-            text1 = [result.ocr_text for result in results]
-            # 判断当前分组有无目标分组
-            result = set(text1).intersection({groupName})
-            # 有则跳出检测
-            if result and len(result) > 0:
-                break
-            self.swipe(self.S_SS_GROUP_SWIPE_DOWN)
-            sleep(1.5)
-        logger.info('Swipe down to find target group')
+        # 优先直接识别当前屏分组；未命中再渐进滑动查找，避免每次先划到顶
+        self._find_ocr_item_with_swipe(
+            self.O_SS_GROUP_NAME,
+            groupName,
+            self.S_SS_GROUP_SWIPE_DOWN,
+            self.S_SS_GROUP_SWIPE_UP,
+        )
+        logger.info('Locate target group')
 
         # 选中分组
         while 1:
@@ -215,33 +226,14 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
                 break
         logger.info(f'Select group {groupName}')
 
-        # 滑动至阵容最上层
-        last_team_text = ''
-        while 1:
-            self.screenshot()
-            compare1 = self.O_SS_TEAM_NAME.detect_and_ocr(self.device.image)
-            now_team_text = str([result.ocr_text for result in compare1])
-            # 向上滑动
-            if now_team_text == last_team_text:
-                break
-            self.swipe(self.S_SS_TEAM_SWIPE_DOWN, 1.5)
-            sleep(2)
-            last_team_text = now_team_text
-        logger.info('Swipe to top of team')
-
-        # 判断当前分组有无目标阵容
-        while 1:
-            self.screenshot()
-            # 获取当前阵容名
-            results = self.O_SS_TEAM_NAME.detect_and_ocr(self.device.image)
-            text1 = [result.ocr_text for result in results]
-            # 判断当前分组有无目标阵容
-            result = set(text1).intersection({teamName})
-            # 有则跳出检测
-            if result and len(result) > 0:
-                break
-            self.swipe(self.S_SS_TEAM_SWIPE_UP, 0.3)
-        logger.info('Swipe up to find target team')
+        # 优先直接识别当前屏阵容；未命中再渐进滑动查找，避免每次先划到顶
+        self._find_ocr_item_with_swipe(
+            self.O_SS_TEAM_NAME,
+            teamName,
+            self.S_SS_TEAM_SWIPE_UP,
+            self.S_SS_TEAM_SWIPE_DOWN,
+        )
+        logger.info('Locate target team')
 
         # 选中分组
         logger.info(f'Select team {teamName}')
