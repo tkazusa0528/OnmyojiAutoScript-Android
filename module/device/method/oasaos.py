@@ -14,6 +14,7 @@ import array
 import json
 import mmap
 import os
+import random
 import re
 import shlex
 import socket
@@ -30,9 +31,30 @@ from module.logger import logger
 OASAOS_DEFAULT_ADDR = '127.0.0.1:22301'
 OASAOS_SERIAL = 'oasaos'
 
-# 桥的内建 click 是固定 50ms 的手势并同步等回调；用原地 swipe 表达同一次点击，
-# 10ms 实测被游戏正常接受（庭院点开头像弹设置面板），单次耗时从约 60ms 降到 20~33ms。
+# 原地 swipe 模拟点击时加入拟人按压时长与微小指腹漂移，避免死板的 10ms 零位移点击。
 OASAOS_CLICK_DURATION_MS = 10
+OASAOS_CLICK_DURATION_RANGE_MS = (38, 92)
+OASAOS_CLICK_DURATION_MODE_MS = 58
+OASAOS_TAP_DRIFT_PX = 2
+OASAOS_SWIPE_DURATION_JITTER = 0.12
+OASAOS_LONG_CLICK_JITTER = 0.08
+OASAOS_SCREEN_WIDTH = 1280
+OASAOS_SCREEN_HEIGHT = 720
+
+
+def _clamp_point(x: float, y: float) -> tuple[int, int]:
+    cx = max(0, min(OASAOS_SCREEN_WIDTH - 1, int(round(x))))
+    cy = max(0, min(OASAOS_SCREEN_HEIGHT - 1, int(round(y))))
+    return cx, cy
+
+
+def _random_click_duration_ms() -> int:
+    low, high = OASAOS_CLICK_DURATION_RANGE_MS
+    return int(round(random.triangular(low, high, OASAOS_CLICK_DURATION_MODE_MS)))
+
+
+def _jitter_endpoint(x: float, y: float, drift: int) -> tuple[int, int]:
+    return _clamp_point(x + random.randint(-drift, drift), y + random.randint(-drift, drift))
 
 # 共享内存帧通道：抽象 Unix socket，App 侧监听，握手时用 SCM_RIGHTS 交出只读映射 FD。
 OASAOS_FRAME_SOCKET = 'com.oas.ghio.frames.v1'
@@ -365,29 +387,38 @@ class Oasaos:
         return np.ascontiguousarray(image)
 
     def click_oasaos(self, x, y) -> None:
-        # 桥的内建 click 固定 50ms 手势；原地 swipe 表达同一次点击，10ms 已被游戏接受。
+        # 使用随机按压时长（三角分布 38~92ms，众数 58ms）和 ±2px 指腹微移模拟真实点击。
+        x1, y1 = _clamp_point(x, y)
+        x2, y2 = _jitter_endpoint(x1, y1, OASAOS_TAP_DRIFT_PX)
         self._oasaos_call_ok({
             'method': 'swipe',
-            'x1': int(x), 'y1': int(y), 'x2': int(x), 'y2': int(y),
-            'duration': OASAOS_CLICK_DURATION_MS,
+            'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
+            'duration': _random_click_duration_ms(),
         })
 
     def long_click_oasaos(self, x, y, duration) -> None:
-        # 桥没有独立长按端点，等效为原地点击式 swipe；duration 由秒转毫秒
+        # 桥没有独立长按端点，等效为带微移和时长抖动的原地 swipe；duration 由秒转毫秒。
+        x1, y1 = _clamp_point(x, y)
+        x2, y2 = _jitter_endpoint(x1, y1, OASAOS_TAP_DRIFT_PX)
+        base_ms = max(50.0, float(duration) * 1000.0)
+        factor = random.uniform(1.0 - OASAOS_LONG_CLICK_JITTER, 1.0 + OASAOS_LONG_CLICK_JITTER)
         self._oasaos_call_ok({
             'method': 'swipe',
-            'x1': int(x), 'y1': int(y), 'x2': int(x), 'y2': int(y),
-            'duration': int(duration * 1000),
+            'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2,
+            'duration': max(50, int(round(base_ms * factor))),
         })
 
     def swipe_oasaos(self, p1, p2, duration=0.1, hold_duration=None) -> None:
-        # press_and_drag 需要起点停顿，但桥只暴露一次 swipe；把停顿折进总时长
+        # press_and_drag 需要起点停顿，但桥只暴露一次 swipe；把停顿折进总时长并加入随机波动。
         total = float(duration) + (float(hold_duration) if hold_duration else 0.0)
+        factor = random.uniform(1.0 - OASAOS_SWIPE_DURATION_JITTER, 1.0 + OASAOS_SWIPE_DURATION_JITTER)
+        x1, y1 = _jitter_endpoint(p1[0], p1[1], 1)
+        x2, y2 = _jitter_endpoint(p2[0], p2[1], 1)
         self._oasaos_call_ok({
             'method': 'swipe',
-            'x1': int(p1[0]), 'y1': int(p1[1]),
-            'x2': int(p2[0]), 'y2': int(p2[1]),
-            'duration': int(total * 1000),
+            'x1': x1, 'y1': y1,
+            'x2': x2, 'y2': y2,
+            'duration': max(10, int(round(total * 1000.0 * factor))),
         })
 
     def _is_oasaos_control(self) -> bool:

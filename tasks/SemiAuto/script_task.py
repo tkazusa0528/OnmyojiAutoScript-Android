@@ -24,6 +24,9 @@ instance across tasks is harmless (timers are keyed by object name and the tool 
 in its own process). Every screen's challenge button looks different, so all of them
 are listed; each keeps its original `roi_back` so it only matches where it belongs.
 """
+import random
+import time
+
 import tasks.GameUi.page as pages
 from module.logger import logger
 from tasks.BondlingFairyland.assets import BondlingFairylandAssets
@@ -83,10 +86,15 @@ class SemiAuto(GeneralBattle, GameUi):
             self, pages.page_battle_prepare, pages.page_battle, include_global=False)
 
     def _click_rule_once(self) -> bool:
-        """按规则表点一次；命中返回 True。"""
+        """按规则表点一次；命中返回 True，冷却间隔与反应延迟均带随机区间。"""
         for rule in self._rules():
-            if self.appear_then_click(rule, interval=1.5):
-                logger.info(f'Semi auto: click {rule.name}')
+            interval = random.uniform(1.3, 2.4)
+            if self.appear(rule, interval=interval):
+                delay = random.uniform(0.08, 0.28)
+                time.sleep(delay)
+                x, y = rule.coord()
+                self.device.click(x, y, control_name=rule.name)
+                logger.info(f'Semi auto: click {rule.name} (delay={delay:.2f}s, interval={interval:.2f}s)')
                 return True
         return False
 
@@ -100,3 +108,4 @@ class SemiAuto(GeneralBattle, GameUi):
                 self.run_general_battle()
                 continue
             self._click_rule_once()
+            time.sleep(random.uniform(0.05, 0.16))
