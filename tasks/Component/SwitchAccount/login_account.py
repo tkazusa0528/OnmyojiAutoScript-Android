@@ -245,7 +245,9 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
         # 正常情况一次就行,但防不住OCR搞幺蛾子 保险起见 多来几次吧 反正挂机不差这点
         for i in range(3):
             open_tries = 0
-            for _ in range(12):
+            last_texts = None
+            same_count = 0
+            for _ in range(15):
                 self.screenshot()
                 if self.appear(self.I_SA_ACCOUNT_DROP_DOWN_CLOSED):
                     if self._is_account_selected(accountInfo):
@@ -282,11 +284,22 @@ class LoginAccount(BaseTask, SwitchAccountAssets):
                     logger.info("account [ %s ] found", accountInfo.account)
                     return True
 
+                # 连续两次识别结果不变说明已滑到底部
+                if ocrTexts and ocrTexts == last_texts:
+                    same_count += 1
+                    if same_count >= 2:
+                        logger.info('账号下拉列表已滑到底部，未找到 %s', accountInfo.account)
+                        break
+                else:
+                    same_count = 0
+                last_texts = ocrTexts
+
                 # 未找到该账号
                 if self.appear(self.I_SA_ACCOUNT_DROP_DOWN_ADD_ACCOUNT):
                     break
-                self.swipe(self.S_SA_ACCOUNT_LIST_UP, 1.5)
-                time.sleep(0.5)
+                self.device.drag((640, 500), (640, 340), swipe_duration=0.5,
+                                 name='sa_account_list_scroll', point_random=(0, 0, 0, 0), hold_duration=0.2)
+                time.sleep(0.8)
         logger.info("account [ %s ] not found ", accountInfo.account)
         return False
 
