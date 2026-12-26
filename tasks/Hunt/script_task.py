@@ -7,6 +7,7 @@ from cached_property import cached_property
 
 from module.exception import TaskEnd
 from module.logger import logger
+from module.atom.ocr import RuleOcr
 
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_main, page_hunt, page_hunt_kirin, page_shikigami_records
@@ -123,6 +124,14 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
 
     def netherworld(self):
         logger.hr('netherworld', 2)
+        nw_challenge_ocr = RuleOcr(
+            roi=(260, 520, 260, 140),
+            area=(260, 520, 260, 140),
+            mode='Full',
+            method='Default',
+            keyword='挑战',
+            name='nw_challenge_ocr',
+        )
         while 1:
             self.screenshot()
             if self.is_in_room(False):
@@ -137,6 +146,8 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
             if self.appear_then_click(self.I_UI_CONFIRM, interval=0.9):
                 continue
             if self.appear_then_click(self.I_NW_CHALLAGE, interval=1.5):
+                continue
+            if self.ocr_appear_click(nw_challenge_ocr, interval=1.5):
                 continue
             if self.appear(self.I_NW_DONE):
                 # 今日已挑战
