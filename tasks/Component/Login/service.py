@@ -37,6 +37,23 @@ O_NETEASE_LOGIN_BTN = RuleOcr(
     keyword='登录',
     name='login_netease_btn',
 )
+# 1 级新号序章庭院无卷轴/信箱，底部有小白对话，左上角有「加成」按钮
+O_PROLOGUE_DIALOGUE = RuleOcr(
+    roi=(280, 540, 220, 120),
+    area=(280, 540, 220, 120),
+    mode='Full',
+    method='Default',
+    keyword='小白',
+    name='login_prologue_dialogue',
+)
+O_PROLOGUE_BUFF_TAG = RuleOcr(
+    roi=(335, 25, 65, 85),
+    area=(335, 25, 65, 85),
+    mode='Full',
+    method='Default',
+    keyword='加成',
+    name='login_prologue_buff_tag',
+)
 
 
 class LoginService(
@@ -64,6 +81,7 @@ class LoginService(
 
         confirm_timer = Timer(1.5, count=2).start()
         orientation_timer = Timer(10)
+        prologue_timer = Timer(2.0).start()
         skip_login_animation = True
         login_success = False
         enter_game_fallback_used = False
@@ -257,6 +275,14 @@ class LoginService(
                 self.I_LOGIN_SCROOLL_OPEN_DECADE,
             )):
                 return login_success
+            if not skip_login_animation and not preserve_battle and prologue_timer.reached():
+                prologue_timer.reset()
+                dlg_text = O_PROLOGUE_DIALOGUE.detect_text(self.device.image).replace(' ', '')
+                if '小白' in dlg_text or '晴明' in dlg_text:
+                    buff_text = O_PROLOGUE_BUFF_TAG.detect_text(self.device.image).replace(' ', '')
+                    if '加成' in buff_text:
+                        logger.info('Login recovery detected beginner prologue dialogue; finish login')
+                        return True
 
     def app_handle_login(self, preserve_battle: bool = False) -> bool:
         self.battle_resume_prompt = False
