@@ -136,6 +136,14 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
             keyword='挑战',
             name='nw_challenge_ocr',
         )
+        nw_done_ocr = RuleOcr(
+            roi=(940, 580, 300, 120),
+            area=(940, 580, 300, 120),
+            mode='Full',
+            method='Default',
+            keyword='已挑战',
+            name='nw_done_ocr',
+        )
         while 1:
             self.screenshot()
             if self.is_in_room(False):
@@ -145,6 +153,11 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
                 self.click_fire()
                 break
 
+            if self.appear(self.I_NW_DONE) or self.ocr_appear(nw_done_ocr):
+                # 今日已挑战
+                logger.warning('Today have already challenged the Netherworld')
+                self.ui_click_until_disappear(self.I_UI_BACK_RED)
+                return
             if self.appear_then_click(self.I_NW, interval=0.9):
                 continue
             if self.appear_then_click(self.I_UI_CONFIRM, interval=0.9):
@@ -153,14 +166,9 @@ class ScriptTask(GameUi, GeneralBattle, GeneralInvite, SwitchSoul, HuntAssets):
                 continue
             if self.ocr_appear_click(nw_challenge_ocr, interval=1.5):
                 continue
-            if self.appear(self.I_NW_DONE):
-                # 今日已挑战
-                logger.warning('Today have already challenged the Netherworld')
-                self.ui_click_until_disappear(self.I_UI_BACK_RED)
-                return
         logger.info('Start battle')
         if getattr(self, 'hunt_quick_exit', False):
-            self._quick_exit_battle('Netherworld', lambda: self.appear(self.I_NW) or self.appear(self.I_NW_DONE), wait_range=(12, 48))
+            self._quick_exit_battle('Netherworld', lambda: self.appear(self.I_NW) or self.appear(self.I_NW_DONE) or self.ocr_appear(nw_done_ocr), wait_range=(12, 48))
             return
         self.run_general_battle(
             self.config.hunt.netherworld_battle_config,
