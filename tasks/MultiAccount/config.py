@@ -46,6 +46,7 @@ class MultiAccountInfo(AccountInfo):
 class MultiAccountTaskConfig(ConfigBase):
     account_count: int = Field(default=1, ge=1, title='账号数量')
     restore_main_account: bool = Field(default=True, title='完成后切回主账号', description='restore_main_account_help')
+    run_main_account_daily: bool = Field(default=True, title='主账号执行多账号日常', description='run_main_account_daily_help')
     daily_trifles: bool = Field(default=True, title='每日琐事')
     experience_youkai: bool = Field(default=False, title='经验妖怪')
     evo_zone: bool = Field(default=True, title='觉醒副本')

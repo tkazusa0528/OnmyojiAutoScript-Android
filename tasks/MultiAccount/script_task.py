@@ -255,14 +255,33 @@ class ScriptTask(GameUi):
         if not daily_tasks:
             logger.warning('多账号日常未选择任务，按失败间隔重试')
             self._finish(success=False)
-        accounts = [
+        valid_accounts = [
             (index, account.model_copy())
             for index, account in enumerate(config.account_list)
-            if account.enable and account.is_valid()
+            if account.is_valid()
         ]
-        if not accounts:
+        if not valid_accounts:
             logger.warning('MultiAccount: no valid account configured')
             self._finish(success=False)
+
+        main_account = next(
+            (
+                account
+                for _, account in valid_accounts
+                if account.is_main
+            ),
+            None,
+        )
+        accounts = [
+            (index, account)
+            for index, account in valid_accounts
+            if account.enable and (selection.run_main_account_daily or not account.is_main)
+        ]
+        if main_account is None and accounts:
+            main_account = accounts[0][1]
+        if not accounts:
+            logger.warning('MultiAccount: 当前配置下无需要执行多账号日常的账号')
+            self._finish(success=True)
 
         window_retries: dict[str, datetime] = {}
         for window_task, checker in (
@@ -366,14 +385,6 @@ class ScriptTask(GameUi):
             )
 
         restore_main = self.config.multi_account.multi_account_config.restore_main_account
-        main_account = next(
-            (
-                account
-                for _, account in accounts
-                if account.is_main
-            ),
-            accounts[0][1],
-        )
         main_key = (
             '|'.join((main_account.account.strip(), main_account.character.strip(), main_account.svr.strip()))
             if main_account is not None else ''
