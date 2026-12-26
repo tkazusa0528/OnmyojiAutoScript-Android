@@ -101,9 +101,10 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
                 max_number = total
                 max_index = i
         if max_number <= 30:
-            logger.info('The number of all matter is less than 30')
-            logger.info('Please check your game resolution')
-            raise RequestHumanTakeover
+            logger.warning('The number of all matter is less than 30, return incomplete so EvoZone can replenish')
+            self.goto_page(page_main)
+            self.set_next_run(task='CollectiveMissions', success=False)
+            raise TaskEnd
         match_swipe = {
             0: self.S_CM_MATTER_1,
             1: self.S_CM_MATTER_2,

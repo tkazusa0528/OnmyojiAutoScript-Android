@@ -240,7 +240,7 @@ class DailyEvoZoneTask(EvoZoneTask):
 class ScriptTask(GameUi):
     """Run the fixed daily queue for each configured account in order."""
 
-    DAILY_TASKS = ('DailyTrifles', 'ExperienceYoukai', 'EvoZone', 'DemonEncounter', 'Hunt', 'CollectiveMissions')
+    DAILY_TASKS = ('DailyTrifles', 'CollectiveMissions', 'EvoZone', 'ExperienceYoukai', 'DemonEncounter', 'Hunt')
 
     def run(self):
         self.retry_at = None
@@ -379,9 +379,29 @@ class ScriptTask(GameUi):
                         break
                     continue
                 progress = self.config.multi_account.multi_account_config
-                progress.completed_tasks.setdefault(account_key, []).append(task_name)
+                completed_list = progress.completed_tasks.setdefault(account_key, [])
+                if task_name not in completed_list:
+                    completed_list.append(task_name)
+                if task_name == 'CollectiveMissions' and 'EvoZone' in runnable_tasks and 'EvoZone' not in completed_list:
+                    completed_list.append('EvoZone')
+                    progress.awakening_quota_exhausted[account_key] = True
+                    logger.info(
+                        f'MultiAccount: {account.character}-{account.svr} '
+                        f'寮集体任务已完成(30/30或已提交)，跳过本日觉醒'
+                    )
                 progress.active_task_key = ''
                 self.config.save()
+                if (task_name == 'EvoZone' and 'CollectiveMissions' in runnable_tasks
+                        and 'CollectiveMissions' not in completed_list):
+                    logger.info(
+                        f'MultiAccount: {account.character}-{account.svr} '
+                        f'觉醒完成，重新尝试提交寮集体任务'
+                    )
+                    if self._run_task('CollectiveMissions', account_key):
+                        if 'CollectiveMissions' not in completed_list:
+                            completed_list.append('CollectiveMissions')
+                        progress.active_task_key = ''
+                        self.config.save()
             if failed_accounts:
                 break
 
