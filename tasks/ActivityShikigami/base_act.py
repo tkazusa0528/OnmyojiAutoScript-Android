@@ -182,7 +182,7 @@ class BaseAct(GameUi, GeneralBattle, SwitchSoul, BaseActivity, ActivityShikigami
             return self.I_FG_ACT_FIRE
         if self.current_action_type == 'pass':
             # 用式神录入口判断已回到稳定的门票页；转场动画期间按钮未出现时不会提前命中。
-            return self.I_BATTLE_MAIN_TO_RECORDS
+            return self.I_TO_RECORDS
         if self.current_action_type in ('boss', 'ap', 'ap100'):
             # 复用 OCR 引导出来的挑战按钮模板；没有缓存时交给 general_battle 的 2 秒兜底
             for keyword in self.FIRE_KEYWORDS:
