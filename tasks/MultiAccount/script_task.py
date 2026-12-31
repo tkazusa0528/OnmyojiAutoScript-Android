@@ -517,6 +517,8 @@ class ScriptTask(GameUi):
                 self.retry_at = self.config.hunt.scheduler.next_run
                 logger.info('狩猎战暂不可执行，保留当前账号进度，等待下次开放')
                 return False
+        if task_name == 'CollectiveMissions':
+            child.target_mission_override = self.config.multi_account.multi_account_config.collective_missions_select
         if task_name == 'DemonEncounter':
             child.conf = self.config.demon_encounter
             child.fight_boss = bool(self.config.multi_account.multi_account_config.demon_encounter_boss)

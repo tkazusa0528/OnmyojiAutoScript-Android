@@ -27,6 +27,7 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
     """阴阳寮集体任务"""
 
     current_mission: MC = None
+    target_mission_override: MC | None = None
 
     def run(self):
         self.goto_page(page_collective_missions)
@@ -36,7 +37,11 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
             self.goto_page(page_main)
             self.set_next_run(task='CollectiveMissions', success=True)
             raise TaskEnd
-        target_mission = self.config.collective_missions.missions_config.missions_select
+        target_mission = (
+            self.target_mission_override
+            if self.target_mission_override is not None
+            else self.config.collective_missions.missions_config.missions_select
+        )
         selected = self.select_and_update_cur_mission(target_mission)
         if not selected or self.current_mission != target_mission:
             logger.warning(
