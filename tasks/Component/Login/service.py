@@ -149,7 +149,11 @@ class LoginService(
             if self.appear_then_click(self.I_CANCEL_UPDATE, interval=1):
                 logger.info('Cancel engine update')
                 continue
-            if self.appear(self.I_CHECK_MAIN, interval=0.2) and not self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS):
+            records_visible = (
+                self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS, interval=0.2)
+                or self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL, interval=0.2)
+            )
+            if self.appear(self.I_CHECK_MAIN, interval=0.2) and not records_visible:
                 logger.info('The main had already appeared, but shikigami records had not yet appeared')
                 if self.appear(self.I_LOGIN_SCROOLL_CLOSE_DECADE):
                     if self.click(self.I_LOGIN_SCROOLL_CLOSE_DECADE, interval=2):
@@ -158,13 +162,13 @@ class LoginService(
                     self.C_LOGIN_SCROLL_CLOSE_AREA, interval=2
                 ):
                     continue
-            if self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS, interval=0.2):
+            if records_visible:
                 if confirm_timer.reached():
                     logger.info('Login to main confirm (shikigami records button appears)')
                     break
             else:
                 confirm_timer.reset()
-            if self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS, interval=0.5):
+            if records_visible:
                 logger.info('Login success: shikigami records button appears')
                 login_success = True
             if self.appear(self.I_HARVEST_ZIDU, interval=1):
