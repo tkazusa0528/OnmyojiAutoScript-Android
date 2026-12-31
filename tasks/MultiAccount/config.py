@@ -8,7 +8,6 @@ from pydantic import Field, SerializationInfo, ValidationError, model_serializer
 
 from tasks.Component.SwitchAccount.switch_account_config import AccountInfo
 from tasks.Component.GeneralInvite.config_invite import InviteConfig, FindMode
-from tasks.CollectiveMissions.config import MC
 from tasks.EvoZone.config import Layer
 from tasks.Component.config_base import Time, MultiLine
 from tasks.Component.config_base import ConfigBase, DateTime, dynamic_hide
@@ -19,6 +18,12 @@ class AwakeningRole(str, Enum):
     ALONE = 'alone'
     LEADER = 'leader'
     MEMBER = 'member'
+
+
+class MultiAccountAwakeningMission(str, Enum):
+    AW1 = '觉醒一'
+    AW2 = '觉醒二'
+    AW3 = '觉醒三'
 
 
 class MultiAccountInfo(AccountInfo):
@@ -58,7 +63,11 @@ class MultiAccountTaskConfig(ConfigBase):
     hunt: bool = Field(default=True, title='狩猎战')
     hunt_quick_exit: bool = Field(default=True, title='狩猎战快退(阴界/麒麟)', description='开启后多账号阴界之门过一层即退、麒麟出伤即退，提高轮换效率')
     collective_missions: bool = Field(default=True, title='集体任务')
-    collective_missions_select: MC = Field(default=MC.AW1, title='多账号集体任务目标', description='多账号日常执行集体任务时独立使用的目标任务（默认觉醒一/低级觉醒材料），不借用全局集体任务配置')
+    collective_missions_select: MultiAccountAwakeningMission = Field(
+        default=MultiAccountAwakeningMission.AW1,
+        title='多账号集体任务目标',
+        description='多账号日常执行集体任务时独立使用的目标任务（仅觉醒一/觉醒二/觉醒三），不借用全局集体任务配置',
+    )
     progress_date: str = Field(default='')
     completed_tasks: dict[str, list[str]] = Field(default_factory=dict, json_schema_extra={'default': {}})
     awakening_counts: dict[str, int] = Field(default_factory=dict, json_schema_extra={'default': {}})
