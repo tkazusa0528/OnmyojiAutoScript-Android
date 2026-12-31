@@ -36,8 +36,14 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
             self.goto_page(page_main)
             self.set_next_run(task='CollectiveMissions', success=True)
             raise TaskEnd
-        self.select_and_update_cur_mission(self.config.collective_missions.missions_config.missions_select)
-        if self.current_mission is None:
+        target_mission = self.config.collective_missions.missions_config.missions_select
+        selected = self.select_and_update_cur_mission(target_mission)
+        if not selected or self.current_mission != target_mission:
+            logger.warning(
+                f'未切换到目标集体任务 [{target_mission.value}]'
+                f'（当前识别: {self.current_mission.value if self.current_mission else "未知"}），'
+                f'跳过提交避免误捐非目标材料'
+            )
             self.goto_page(page_main)
             self.set_next_run(task='CollectiveMissions', success=False)
             raise TaskEnd
