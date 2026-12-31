@@ -13,39 +13,53 @@ from typing import Optional
 
 class GeneralBuff(BaseTask, GeneralBuffAssets):
 
-    def open_buff(self):
+    def open_buff(self, max_swipe: int = 4, max_open_tries: int = 6) -> bool:
         """
         打开buff的总界面
-        :return:
+        :param max_swipe: 最多上滑查找觉醒加成的次数，避免无该加成的账号死滑
+        :param max_open_tries: 打开buff面板的最大点击次数
+        :return: 是否已打开并定位到觉醒加成
         """
         logger.info('Open buff')
-        while 1:
+        opened = False
+        for _ in range(max_open_tries):
             self.screenshot()
             if self.appear(self.I_CLOUD):
+                opened = True
                 break
             if self.appear_then_click(self.I_BUFF_1, interval=2):
                 continue
+            time.sleep(0.5)
+        if not opened:
+            logger.warning('Open buff panel timed out, skip buff toggle')
+            return False
 
         check_image = self.I_AWAKE
-        while 1:
+        for attempt in range(max_swipe + 1):
             self.screenshot()
             if self.appear(check_image):
-                break
+                return True
+            if attempt < max_swipe:
+                self.swipe(self.S_BUFF_UP, interval=2)
+                time.sleep(0.8)
+        logger.warning(f'Awake buff entry not found after {max_swipe} swipes, continue without failing')
+        return False
 
-            self.swipe(self.S_BUFF_UP, interval=2)
-
-    def close_buff(self):
+    def close_buff(self, max_tries: int = 6) -> bool:
         """
         关闭buff的总界面, 但是要确保buff界面已经打开了
-        :return:
+        :return: 是否确认已关闭
         """
         logger.info('Close buff')
-        while 1:
+        for _ in range(max_tries):
             self.screenshot()
             if not self.appear(self.I_CLOUD):
-                break
+                return True
             if self.appear_then_click(self.I_BUFF_1, interval=2):
                 continue
+            time.sleep(0.5)
+        logger.warning('Close buff panel timed out')
+        return False
 
     def get_area(self, buff: RuleOcr) -> Optional[tuple[int, int, int, int]]:
         """
@@ -205,6 +219,30 @@ class GeneralBuff(BaseTask, GeneralBuffAssets):
         height = int(target.roi_front[3])
         return start_x, start_y, width, height
 
+    def _toggle_switch(self, name: str, is_open: bool, max_tries: int = 3) -> bool:
+        """有限重试切换加成开关，兼容新号开服 buff 锁定或无常规开关的情况。"""
+        click_img = self.I_CLOSE_RED if is_open else self.I_OPEN_YELLOW
+        stop_img = self.I_OPEN_YELLOW if is_open else self.I_CLOSE_RED
+        action = 'open' if is_open else 'close'
+        logger.info(f'Start {action} {name} buff')
+        clicked = 0
+        for _ in range(max_tries):
+            self.screenshot()
+            if self.appear(stop_img):
+                return True
+            if self.appear_then_click(click_img, interval=1):
+                clicked += 1
+                time.sleep(0.8)
+                continue
+            # 既非红开关也非黄开关：可能被新号开服 buff 替代/锁定
+            logger.warning(f'{name} buff switch not found or locked by server-open buff, skip')
+            return False
+        self.screenshot()
+        if self.appear(stop_img):
+            return True
+        logger.warning(f'{name} buff switch unchanged after {clicked} clicks (may be locked), skip')
+        return False
+
     def awake(self, is_open: bool = True):
         """
         觉醒buff
@@ -218,13 +256,7 @@ class GeneralBuff(BaseTask, GeneralBuffAssets):
             logger.warning('No awake buff')
             return None
         self.set_switch_area(area)
-        if is_open:
-            logger.info('Start open awake buff')
-            self.ui_click(self.I_CLOSE_RED, self.I_OPEN_YELLOW, interval=1)
-            return True
-        logger.info('Start close awake buff')
-        self.ui_click(self.I_OPEN_YELLOW, self.I_CLOSE_RED, interval=1)
-        return True
+        return self._toggle_switch('awake', is_open)
 
     def soul(self, is_open: bool = True):
         """
@@ -239,13 +271,7 @@ class GeneralBuff(BaseTask, GeneralBuffAssets):
             logger.warning('No soul buff')
             return None
         self.set_switch_area(area)
-        if is_open:
-            logger.info('Start open soul buff')
-            self.ui_click(self.I_CLOSE_RED, self.I_OPEN_YELLOW, interval=1)
-            return True
-        logger.info('Start close soul buff')
-        self.ui_click(self.I_OPEN_YELLOW, self.I_CLOSE_RED, interval=1)
-        return True
+        return self._toggle_switch('soul', is_open)
 
     def reject_invite(self):
         from tasks.Component.GeneralInvite.assets import GeneralInviteAssets as gia
