@@ -63,8 +63,8 @@ class ScriptTask(GameUi, CollectiveMissionsAssets):
         :return: 成功选择返回True
         """
         pre_mission = ''
-        switch_fail_cnt, max_retry = 0, random.randint(2, 3)  # 点了没反应, 可能之前已经做了其他任务导致无法切换
-        switch_cnt, max_switch = 0, random.randint(12, 15)  # 尝试最多15次内能中奖找到对应任务
+        switch_fail_cnt, max_retry = 0, 4  # 连续点击无变化说明今日已锁定其他任务，无法继续切换
+        switch_cnt, max_switch = 0, 40  # 放宽刷新次数上限，保证能刷到目标任务（如觉醒一）
         while True:
             if switch_fail_cnt >= max_retry:
                 logger.warning(f'Cannot switch next mission, stop select and try run')
