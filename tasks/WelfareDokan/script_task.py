@@ -17,6 +17,12 @@ from tasks.WelfareDokan.welfare_flow import run_welfare
 
 
 class ScriptTask(DokanScriptTask):
+    def _default_detect_categories(self) -> set[str]:
+        """福利寮复用 Dokan 的页面定义，默认页面识别必须包含 dokan 分类。"""
+        categories = super()._default_detect_categories()
+        categories.add('dokan')
+        return categories
+
     def run(self):
         self.before_run()
         self.conf = self.config.model.welfare_dokan
@@ -148,6 +154,38 @@ class ScriptTask(DokanScriptTask):
                 break
             self.appear_then_click(self.I_RYOU_DOKAN_START_CHALLENGE, interval=2)
         return False
+
+    def run_on_battle(self):
+        """战斗页兜底分支：馆主战走馆主逻辑，馆员战强制回到福利寮 _battle 流程。"""
+        if self.appear(self.I_RYOU_DOKAN_BATTLE_MASTER_FIRST) or \
+                self.appear(self.I_RYOU_DOKAN_BATTLE_MASTER_SECOND):
+            self.dokan_owner_battle = True
+            self.first_master_killed = self.appear(self.I_RYOU_DOKAN_BATTLE_MASTER_SECOND)
+            self.run_dokan_battle(self.conf.dokan_owner_battle_conf, battle_key='dokan_owner')
+            return
+        from tasks.WelfareDokan.welfare_flow import _battle
+        _battle(self)
+
+    def update_remain_attack_count(self) -> int:
+        """
+        根据道馆地图界面或打完道馆后的寮境界面，更新福利寮自身的剩余挑战次数配置。
+        """
+        self.screenshot()
+        if self.appear(self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_ZERO) or self.appear(
+                self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_DONE):
+            logger.info("I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_ZERO/DONE found")
+            count = 0
+        elif self.appear(self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_ONE):
+            logger.info("I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_ONE found")
+            count = 1
+        elif self.appear(self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_TWO):
+            logger.info("I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_TWO found")
+            count = 2
+        else:
+            logger.info("dont find REMAIN_ATTACK_COUNT PIC")
+            count = -1
+        self.config.welfare_dokan.attack_count_config.set_attack_count(count, self.config.save)
+        return count
 
     def run_dokan_battle(self, config, battle_key):
         if battle_key != 'dokan_owner':

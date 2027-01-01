@@ -205,6 +205,11 @@ def _login(task):
     _save(task, 'abandon')
 
 
+def _current_dokan_page(task):
+    """识别福利寮流程用到的页面，显式包含 dokan 与 global 分类避免漏检死循环。"""
+    return task.detect_page_in('dokan', 'global', 'welfare_dokan')
+
+
 def _abandon(task):
     """Resolve the current Dokan after returning to the courtyard."""
     deadline = time.monotonic() + 120
@@ -215,10 +220,10 @@ def _abandon(task):
         if task.appear(task.I_RYOU_DOKAN_FINDING_DOKAN):
             _save(task, 'map')
             return
-        if task.appear(task.I_RYOU_DOKAN_FOUND_DOKAN) and task.get_current_page() != pages.page_dokan:
+        cur = _current_dokan_page(task)
+        if task.appear(task.I_RYOU_DOKAN_FOUND_DOKAN) and cur != pages.page_dokan:
             task.goto_page(pages.page_dokan)
             continue
-        cur = task.get_current_page()
         if cur in (pages.page_battle_prepare, pages.page_battle):
             logger.info('福利寮放弃阶段检测到仍在战斗/备战中，先交给 _battle 收尾')
             _battle(task)
@@ -285,7 +290,7 @@ def run_welfare(task):
                 _select(task)
             elif progress.stage in ('dokan', 'gather'):
                 task.screenshot()
-                current_page = task.get_current_page()
+                current_page = _current_dokan_page(task)
                 if current_page == pages.page_dokan_map:
                     _save(task, 'map')
                 elif current_page == pages.page_dokan:
