@@ -147,7 +147,7 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
                             unknown_page_timer.start()
                         if unknown_page_timer.started() and unknown_page_timer.reached():  # 10秒都是非道馆界面, 则尝试回到道馆
                             unknown_page_timer = Timer(10)
-                            self.goto_page(pages.page_dokan)
+                            self.goto_page(pages.page_dokan, accepted_pages=(pages.page_dokan_map,))
         except DokanFinishedError:
             is_dokan_activated = True
         except DokanNotStartedError:
