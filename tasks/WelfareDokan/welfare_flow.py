@@ -290,7 +290,14 @@ def run_welfare(task):
                 _select(task)
             elif progress.stage in ('dokan', 'gather'):
                 task.screenshot()
+                if task.appear(task.I_PREPARE_HIGHLIGHT) or _in_welfare_battle(task):
+                    _battle(task)
+                    continue
                 current_page = _current_dokan_page(task)
+                if current_page is not None and current_page.key == 'page_login':
+                    logger.info('福利寮道馆阶段检测到登录页，切入 preserve_battle 登录续战流程')
+                    _save(task, 'login')
+                    continue
                 if current_page == pages.page_dokan_map:
                     _save(task, 'map')
                 elif current_page == pages.page_dokan:
