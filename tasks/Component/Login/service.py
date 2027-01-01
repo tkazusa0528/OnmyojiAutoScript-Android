@@ -13,6 +13,15 @@ from tasks.base_task import BaseTask
 # 登录期间 MPay 弹窗「关掉又重弹」的容忍上限，超过说明回车已走不出去，交 Restart 重建
 DESKTOP_MPAY_CLOSE_LIMIT = 5
 
+O_SOUL_OVERFLOW_DIALOG = RuleOcr(
+    roi=(380, 250, 520, 150),
+    area=(380, 250, 520, 150),
+    mode='Full',
+    method='Default',
+    keyword='',
+    name='login_soul_overflow_dialog',
+)
+
 O_NETEASE_LOGIN_TITLE = RuleOcr(
     roi=(360, 80, 560, 200),
     area=(360, 80, 560, 200),
@@ -177,9 +186,13 @@ class LoginService(
                 if self.click(self.I_HARVEST_ZIDU, interval=2):
                     logger.info('Close zidu')
                 continue
-            if self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=2.5):
-                logger.info('Soul overflow confirm')
-                continue
+            if self.appear(self.I_UI_CONFIRM_SAMLL):
+                popup_text = O_SOUL_OVERFLOW_DIALOG.detect_text(self.device.image).replace(' ', '')
+                if ('御魂' in popup_text or '街魂' in popup_text) and any(
+                        kw in popup_text for kw in ('满', '上限', '溢出', '超出', '超过')):
+                    if self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=2.5):
+                        logger.info('Soul overflow confirm')
+                        continue
             if self.appear_then_click(self.I_LOGIN_LOAD_DOWN, interval=1):
                 logger.info('Download inbetweening')
                 continue
