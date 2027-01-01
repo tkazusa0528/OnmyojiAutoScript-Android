@@ -315,7 +315,7 @@ def run_welfare(task):
                 elif current_page == pages.page_battle_result:
                     task.click(pages.random_click(ltrb=(False, False, True, False)), interval=1.5)
                 else:
-                    task.goto_page(pages.page_dokan)
+                    task.goto_page(pages.page_dokan, accepted_pages=(pages.page_dokan_map,))
                 time.sleep(0.5)
             elif progress.stage == 'battle':
                 _battle(task)

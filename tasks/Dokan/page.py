@@ -18,6 +18,8 @@ def map_enter_dokan(task) -> bool:
         task.screenshot()
         if task.appear(task.I_RYOU_DOKAN_CHECK):
             return True
+        if task.appear(task.I_RYOU_DOKAN_FINDING_DOKAN):
+            return False
         pos = task.O_DOKAN_MAP.ocr_full(task.device.image)
         if pos != (0, 0, 0, 0):
             x = pos[0] + pos[2] / 2  # 取中间
