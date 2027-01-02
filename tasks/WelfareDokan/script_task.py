@@ -508,7 +508,10 @@ class ScriptTask(DokanScriptTask):
         now = datetime.now()
         run_time: Time = self.config.model.welfare_dokan.dokan_config.dokan_run_time
         run_time_dt = datetime.combine(now.date(), run_time)
+        from module.server.welfare_trigger import clear_trigger, get_active_deadline
+        active_deadline = get_active_deadline(self.config.config_name)
         if skip_today:
+            clear_trigger(self.config.config_name)
             if self.conf.dokan_config.monday_to_thursday and now.weekday() >= 4:  # 直接设置下周一的道馆时间
                 self.set_next_run(task="WelfareDokan", server=False,
                                   target=datetime.combine(now.date() + timedelta(days=7 - now.weekday()), run_time))
@@ -517,6 +520,20 @@ class ScriptTask(DokanScriptTask):
             return
         # 道馆没有开启
         if not is_dokan_activated:
+            # 外部公告触发窗口期内，无视固定 dokan_run_time，保持短间隔重试
+            if active_deadline is not None:
+                retry_interval = self._intraday_retry_interval()
+                logger.info(
+                    f'WelfareDokan external trigger window active until {active_deadline.isoformat()}, '
+                    f'retry in {int(retry_interval.total_seconds())}s'
+                )
+                self.set_next_run(task="WelfareDokan", server=False, target=now + retry_interval)
+                return
+            # 纯外部触发模式在无活跃信号时推到次日待命，避免平时空跑
+            if self.conf.dokan_config.external_trigger_only:
+                self.set_next_run(task="WelfareDokan", server=False,
+                                  target=datetime.combine(now.date() + timedelta(days=1), run_time))
+                return
             # 在服务器时间之前,设置为服务器时间
             if now < run_time_dt:
                 self.set_next_run(task="WelfareDokan", server=False, target=run_time_dt)
@@ -537,7 +554,8 @@ class ScriptTask(DokanScriptTask):
             retry_interval = self._intraday_retry_interval()
             self.set_next_run(task="WelfareDokan", server=False, target=now + retry_interval)
             return
-        # 其余情况当作成功
+        # 其余情况当作成功，清理本次外部触发信号
+        clear_trigger(self.config.config_name)
         self.set_next_run(task="WelfareDokan", server=False, target=datetime.combine(now.date() + timedelta(days=1), run_time))
 
     def _intraday_retry_interval(self) -> timedelta:

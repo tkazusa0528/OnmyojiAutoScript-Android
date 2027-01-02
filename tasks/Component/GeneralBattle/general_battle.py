@@ -851,6 +851,11 @@ class GeneralBattle(GeneralBuff, GeneralBattleAssets):
                         action = handle(context, config)
                 resolved = self._resolve_action(action, context)
                 if resolved is not None:
+                    from module.exception import WelfarePreemptInterrupt
+                    from module.server.welfare_trigger import should_preempt_for_welfare
+                    if should_preempt_for_welfare(self.config):
+                        logger.info('Battle round settled; yielding at safe point for WelfareDokan preemption')
+                        raise WelfarePreemptInterrupt('WelfareDokan external trigger preemption')
                     return resolved
                 context.last_page = page if page else context.last_page
         finally:

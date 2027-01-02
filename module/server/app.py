@@ -18,6 +18,7 @@ from module.server.stats_router import stats_app
 from module.server.tool_router import tool_app
 from module.server.chesslineup_router import chesslineup_app
 from module.server.android_router import android_app
+from module.server.welfare_trigger_router import welfare_trigger_app
 from module.server.auth import LanAuthMiddleware
 from module.server import web_gui_updater
 from starlette import status
@@ -49,6 +50,7 @@ app.add_middleware(
 )
 
 app.include_router(home_app)
+app.include_router(welfare_trigger_app)
 app.include_router(script_app)
 app.include_router(stats_app)
 app.include_router(log_app)

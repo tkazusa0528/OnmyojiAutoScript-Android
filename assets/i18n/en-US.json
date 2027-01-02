@@ -403,5 +403,11 @@
   "welfare_min_people_num": "Welfare Min Defenders",
   "welfare_min_people_num_help": "Minimum defender count required for welfare guilds marked with the welfare icon (default 130; set 0 for no limit).",
   "reset_welfare_progress": "Clear Welfare Checkpoint",
-  "reset_welfare_progress_help": "When a welfare Dokan run stops and asks for manual handling, enable this once to clear the checkpoint. Verify the remaining attacks in game first."
+  "reset_welfare_progress_help": "When a welfare Dokan run stops and asks for manual handling, enable this once to clear the checkpoint. Verify the remaining attacks in game first.",
+  "external_trigger_only": "External Trigger Only",
+  "external_trigger_only_help": "Skip fixed scheduled runs and run WelfareDokan only after receiving an external trigger (e.g. OASA WeChat announcement listener).",
+  "external_trigger_window_minutes": "External Trigger Window (min)",
+  "external_trigger_window_minutes_help": "Retry interval window after an external trigger, ignoring fixed dokan_run_time until a welfare guild is found.",
+  "external_trigger_preempt": "Preempt Current Battle",
+  "external_trigger_preempt_help": "Safely yield after the current battle round settles and immediately prioritize WelfareDokan when an external trigger arrives."
 }

@@ -2172,7 +2172,11 @@
       "monday_to_thursday": true,
       "try_start_dokan": true,
       "min_people_num": 130,
-      "find_dokan_refresh_count": 7
+      "find_dokan_refresh_count": 7,
+      "reset_checkpoint": false,
+      "external_trigger_only": false,
+      "external_trigger_window_minutes": 30,
+      "external_trigger_preempt": true
     },
     "dokan_member_battle_conf": {
       "lock_team_enable": false,

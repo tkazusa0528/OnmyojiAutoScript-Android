@@ -62,6 +62,11 @@ class TaskEnd(Exception):
     pass
 
 
+class WelfarePreemptInterrupt(TaskEnd):
+    """安全点软抢占信号：结束当前常规任务并立即将 WelfareDokan 置顶执行。"""
+    pass
+
+
 class NetworkRecoveryRequired(Exception):
     """Unwind task state before network recovery."""
 

@@ -264,7 +264,13 @@ def run_welfare(task):
     if task.conf.attack_count_config.daily_attack_count not in (1, 2):
         raise RequestHumanTakeover('福利寮每日场次数配置无效')
     if not progress.stage:
-        if task.conf.dokan_config.monday_to_thursday and datetime.now().weekday() >= 4:
+        from module.server.welfare_trigger import get_active_deadline
+        has_external_trigger = get_active_deadline(task.config.config_name) is not None
+        if task.conf.dokan_config.external_trigger_only and not has_external_trigger:
+            logger.info('WelfareDokan external_trigger_only enabled and no active trigger signal, defer')
+            task.next_run(skip_today=False, is_dokan_activated=False)
+            return
+        if task.conf.dokan_config.monday_to_thursday and datetime.now().weekday() >= 4 and not has_external_trigger:
             task.next_run(skip_today=True)
             return
         if not task.config.script.error.handle_error:

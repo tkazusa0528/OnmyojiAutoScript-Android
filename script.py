@@ -410,6 +410,10 @@ class Script:
                 cooperation = self.__dict__.get('_cooperation')
                 if cooperation is not None and cooperation.requested():
                     return False
+                from module.server.welfare_trigger import is_trigger_due
+                if is_trigger_due(self.config_name):
+                    logger.info('External WelfareDokan trigger signal detected during idle wait, waking scheduler')
+                    return False
                 if self.config.should_reload():
                     return False
         finally:
@@ -549,6 +553,16 @@ class Script:
                         'enable WelfareDokan to resume it, or clear welfare_dokan.welfare_progress to drop it'
                     )
                     self._welfare_pause_warned = True
+            from module.server.welfare_trigger import get_pending_target_time, is_trigger_due
+            if is_trigger_due(self.config_name):
+                if not welfare_task_enabled(self.config):
+                    self.config.welfare_dokan.scheduler.enable = True
+                    self.config.save()
+                from module.config.config import Function
+                self.config.task = Function('welfare_dokan', self.config.welfare_dokan.model_dump())
+                logger.info('External WelfareDokan trigger signal is due, prioritize task `WelfareDokan`')
+                self.idle_failure_count = 0
+                return 'WelfareDokan'
             cooperation = self.__dict__.get('_cooperation')
             wake_task = cooperation.wake_next(self.config) if cooperation is not None else None
             task = self.config.get_next()
@@ -561,6 +575,9 @@ class Script:
             antiban_wake = self._antiban_wake_time(now)
             if antiban_wake is not None:
                 task.next_run = max(task.next_run, antiban_wake)
+            pending_welfare_target = get_pending_target_time(self.config_name)
+            if pending_welfare_target is not None and pending_welfare_target < task.next_run:
+                task.next_run = pending_welfare_target
             # 任务时间到了返回任务名称
             if task.next_run <= now:
                 if self._handle_continuous_task_rest():
@@ -1007,6 +1024,11 @@ class Script:
             return True
 
         if isinstance(e, TaskEnd):
+            from module.exception import WelfarePreemptInterrupt
+            if isinstance(e, WelfarePreemptInterrupt):
+                logger.info(f'Task `{command}` yielded at safe point for external WelfareDokan preemption')
+                self._desktop_login_count = 0
+                return True
             self._capture_task_runtime_outcome(command)
             outcome = self.last_task_runtime_outcome or {}
             if outcome.get('status') != 'cooperation_failed':

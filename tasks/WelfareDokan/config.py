@@ -25,6 +25,12 @@ class WelfareDokanConfig(BaseModel):
     find_dokan_refresh_count: int = Field(default=7, description='find_dokan_refresh_count_help')
     # 一次性清除卡死的福利寮断点，执行后自动复位为 False
     reset_checkpoint: bool = Field(default=False, title='清除福利寮断点', description='开启后下次启动清除卡死的福利寮断点并从头开始，执行后自动恢复为关闭')
+    # 仅由外部通知（如微信公告 Webhook）触发，平时不按固定时间轮询
+    external_trigger_only: bool = Field(default=False, description='external_trigger_only_help')
+    # 收到外部触发通知后的有效重试窗口（分钟），窗口内无视固定 dokan_run_time 保持短重试
+    external_trigger_window_minutes: int = Field(default=30, description='external_trigger_window_minutes_help')
+    # 收到外部触发通知时，若正在执行其他常规战斗任务，是否在单局结算后安全软抢占直接插队
+    external_trigger_preempt: bool = Field(default=True, description='external_trigger_preempt_help')
 
 
 class WelfareProgress(BaseModel):
