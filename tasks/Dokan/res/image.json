@@ -134,7 +134,7 @@
     "imageName": "res_ryou_dokan_gathering.png",
     "profile": "High",
     "roiFront": "653,76,46,26",
-    "roiBack": "653,76,46,26",
+    "roiBack": "535,70,211,38",
     "method": "Template matching",
     "threshold": 0.85,
     "description": "状态：集结等待中。检查右下角的挑战是不是灰色的。FIXME 黄色和灰色的挑战截图总是傻傻分不清，先改用OCR"

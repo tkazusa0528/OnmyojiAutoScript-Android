@@ -45,6 +45,8 @@ class ScriptTask(DokanScriptTask):
             self.I_DOKAN_BOSS_WAITING
         ])
         self.device.stuck_record_clear()
+        if self.appear(self.I_DOKAN_BOSS_WAITING) or self.appear(self.I_RYOU_DOKAN_MASTER_BATTLE):  # 馆主战标识
+            self.dokan_owner_battle = True
         has_top_popup = (
             self.appear(self.I_RYOU_DOKAN_TOPPA_RANK)
             or self.appear(self.I_RYOU_DOKAN_FAILED_VOTE_KEEP_BOUNTY)
@@ -55,6 +57,7 @@ class ScriptTask(DokanScriptTask):
         )
         is_gathering = self.appear(self.I_RYOU_DOKAN_GATHERING) or (
             not has_top_popup
+            and not self.dokan_owner_battle
             and self.appear(self.I_RYOU_DOKAN_START_CHALLENGE)
             and self._is_challenge_button_gray()
         )
@@ -64,8 +67,6 @@ class ScriptTask(DokanScriptTask):
             self.switch_soul_in_dokan('member')  # 切换馆员御魂
             self.device.click_record_clear()
             return
-        if self.appear(self.I_DOKAN_BOSS_WAITING) or self.appear(self.I_RYOU_DOKAN_MASTER_BATTLE):  # 馆主战标识
-            self.dokan_owner_battle = True
         if (
             not has_top_popup
             and not self.appear(self.I_DOKAN_BOSS_WAITING)
@@ -131,29 +132,6 @@ class ScriptTask(DokanScriptTask):
                 return
             logger.info("Dokan challenge finished, exit Dokan")
             raise DokanFinishedError
-
-    def _is_challenge_button_gray(self) -> bool:
-        """检查右下角挑战鼓面核心区是否为集结期灰色不可点击态（集结灰色平均 S≈12.4，开战黄色 S≈74.3）。"""
-        image = getattr(self.device, 'image', None)
-        if not isinstance(image, np.ndarray) or image.shape[0] < 615 or image.shape[1] < 1220:
-            return False
-        patch = image[572:615, 1131:1220]
-        if patch.size == 0:
-            return False
-        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
-        return float(hsv[:, :, 1].mean()) < 35.0
-
-    def click_until_in_battle(self) -> bool:
-        """点击挑战直到进入战斗"""
-        timeout_timer = Timer(5).start()
-        while True:
-            self.screenshot()
-            if self.is_in_battle(False):
-                return True
-            if timeout_timer.reached() or self._is_challenge_button_gray():
-                break
-            self.appear_then_click(self.I_RYOU_DOKAN_START_CHALLENGE, interval=2)
-        return False
 
     def run_on_battle(self):
         """战斗页兜底分支：馆主战走馆主逻辑，馆员战强制回到福利寮 _battle 流程。"""

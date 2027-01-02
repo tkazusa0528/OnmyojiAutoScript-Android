@@ -8,6 +8,8 @@ import re
 from datetime import timedelta
 from time import sleep
 
+import cv2
+import numpy as np
 from future.backports.datetime import datetime
 
 from module.base.timer import Timer
@@ -168,18 +170,38 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
             self.I_RYOU_DOKAN_FAILED_VOTE_BATTLE_AGAIN,
             self.I_RYOU_DOKAN_TODAY_ATTACK_COUNT,
             self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_DONE,
+            self.I_RYOU_DOKAN_TOPPA_RANK,
             self.I_DOKAN_BOSS_WAITING
         ])
         self.device.stuck_record_clear()
-        if self.appear(self.I_RYOU_DOKAN_GATHERING):  # 正在集结
+        if self.appear(self.I_DOKAN_BOSS_WAITING) or self.appear(self.I_RYOU_DOKAN_MASTER_BATTLE):  # 馆主战标识
+            self.dokan_owner_battle = True
+        has_top_popup = (
+            self.appear(self.I_RYOU_DOKAN_TOPPA_RANK)
+            or self.appear(self.I_RYOU_DOKAN_FAILED_VOTE_KEEP_BOUNTY)
+            or self.appear(self.I_RYOU_DOKAN_FAILED_VOTE_BATTLE_AGAIN)
+            or self.appear(self.I_RYOU_DOKAN_ABANDONED_TOPPA_ABANDONED)
+            or self.appear(self.I_RYOU_DOKAN_TODAY_ATTACK_COUNT)
+            or self.appear(self.I_RYOU_DOKAN_REMAIN_ATTACK_COUNT_DONE)
+        )
+        is_gathering = self.appear(self.I_RYOU_DOKAN_GATHERING) or (
+            not has_top_popup
+            and not self.dokan_owner_battle
+            and self.appear(self.I_RYOU_DOKAN_START_CHALLENGE)
+            and self._is_challenge_button_gray()
+        )
+        if is_gathering:  # 正在集结（含右下角挑战鼓面呈灰色不可点击态）
             logger.debug(f"Dokan is gathering...")
             self.switch_priority()  # 选择优先级
             self.switch_soul_in_dokan('member')  # 切换馆员御魂
             self.device.click_record_clear()
             return
-        if self.appear(self.I_DOKAN_BOSS_WAITING) or self.appear(self.I_RYOU_DOKAN_MASTER_BATTLE):  # 馆主战标识
-            self.dokan_owner_battle = True
-        if not self.appear(self.I_DOKAN_BOSS_WAITING) and self.appear(self.I_RYOU_DOKAN_START_CHALLENGE):  # 可挑战
+        if (
+            not has_top_popup
+            and not self.appear(self.I_DOKAN_BOSS_WAITING)
+            and self.appear(self.I_RYOU_DOKAN_START_CHALLENGE)
+            and not self._is_challenge_button_gray()
+        ):  # 可挑战（金黄色高亮鼓面）
             if self.dokan_owner_battle:  # 馆主战
                 count = self.conf.attack_count_config.attack_dokan_master_count()
                 if (count - (1 if self.first_master_killed else 0)) > 0:
@@ -217,6 +239,17 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
             self.update_remain_attack_count()  # 更新配置
             raise DokanFinishedError
 
+    def _is_challenge_button_gray(self) -> bool:
+        """检查右下角挑战鼓面核心区是否为集结期/等待期灰色不可点击态（灰色平均 S≈12.4，开战黄色 S≈74.3）。"""
+        image = getattr(self.device, 'image', None)
+        if not isinstance(image, np.ndarray) or image.shape[0] < 615 or image.shape[1] < 1220:
+            return False
+        patch = image[572:615, 1131:1220]
+        if patch.size == 0:
+            return False
+        hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)
+        return float(hsv[:, :, 1].mean()) < 35.0
+
     def click_until_in_battle(self) -> bool:
         """点击挑战直到进入战斗"""
         timeout_timer = Timer(5).start()
@@ -224,7 +257,7 @@ class ScriptTask(GameUi, SwitchSoul, GeneralBattle, DokanAssets):
             self.screenshot()
             if self.is_in_battle(False):
                 return True
-            if timeout_timer.reached():
+            if timeout_timer.reached() or self._is_challenge_button_gray():
                 break
             self.appear_then_click(self.I_RYOU_DOKAN_START_CHALLENGE, interval=2)
         return False
