@@ -109,8 +109,28 @@ async def trigger_welfare_dokan(payload: WelfareTriggerRequest) -> dict[str, Any
             results.append({'script': name, 'status': 'config_error', 'detail': str(exc)})
             continue
 
+        proc, state_code = _process_state(name)
         active_stage = getattr(welfare.welfare_progress, 'stage', '') or ''
+        if active_stage and state_code != 'running':
+            # 进程未运行时，先应用 reset_checkpoint / 过期断点清理，避免与「下次启动才清理」形成死锁
+            from tasks.WelfareDokan.welfare_checkpoint import reset_stale_welfare
+            if reset_stale_welfare(cfg):
+                active_stage = getattr(welfare.welfare_progress, 'stage', '') or ''
+
         if active_stage:
+            if state_code == 'inactive' and payload.auto_start:
+                if name not in mm.script_process:
+                    mm.script_process[name] = ScriptProcess(name)
+                await mm.script_process[name].start()
+                logger.info(
+                    f'[WelfareTrigger] [{name}] resumed inactive process for active welfare stage={active_stage}'
+                )
+                results.append({
+                    'script': name,
+                    'status': 'resumed_welfare_checkpoint',
+                    'stage': active_stage,
+                })
+                continue
             logger.info(
                 f'[WelfareTrigger] [{name}] already in welfare stage={active_stage}, skip writing signal'
             )
@@ -121,7 +141,6 @@ async def trigger_welfare_dokan(payload: WelfareTriggerRequest) -> dict[str, Any
             })
             continue
 
-        proc, state_code = _process_state(name)
         if state_code == 'warning' and not payload.allow_start_from_warning:
             logger.warning(
                 f'[WelfareTrigger] [{name}] is in WARNING state, refuse auto-start without explicit override'
