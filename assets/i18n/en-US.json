@@ -295,6 +295,8 @@
   "default_invite_help": "",
   "lock_team_enable_help": "If the team is locked, preset teams and buff features cannot be enabled",
   "preset_enable_help": "The team preset will be switched during the first battle",
+  "preset_group_team": "Battle Preset Group & Team",
+  "battle_preset_help": "Format: #group,team (e.g. #1,1 or #1,5; groups 1-7, teams 1-20) or group_name,team_name (e.g. Soul,Team1); mixed forms like #1,Dokan are supported",
   "preset_group_help": "Select[1~7]",
   "preset_team_help": "Select[1~5]",
   "green_enable_help": "Click the green mark at the moment the battle starts, with no feedback on the click",

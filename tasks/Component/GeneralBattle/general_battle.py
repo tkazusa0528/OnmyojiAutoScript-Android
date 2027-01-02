@@ -11,6 +11,7 @@ from enum import Enum
 from tasks.GameUi.default_pages import close_reward_details, random_click, settlement_random_click
 from typing import Callable, Union
 
+from module.atom.click import RuleClick
 from module.atom.gif import RuleGif
 from module.atom.image import RuleImage
 from module.atom.ocr import RuleOcr
@@ -623,10 +624,11 @@ class GeneralBattle(GeneralBuff, GeneralBattleAssets):
         if self.appear_then_click(self.I_UI_CONFIRM, interval=0.6):
             return BattleAction.CONTINUE
 
-        self._run_battle_behavior_once(
-            behavior_name="preset",
-            action=lambda: self.switch_preset_team(config.preset_enable, config.preset_group, config.preset_team),
-        )
+        if not config.lock_team_enable:
+            self._run_battle_behavior_once(
+                behavior_name="preset",
+                action=lambda: self.switch_preset_team(config.preset_enable, config.preset_group, config.preset_team),
+            )
         self._run_battle_behavior_once(
             behavior_name="buff",
             action=lambda: self.check_and_open_buff(context.buff),
@@ -960,14 +962,58 @@ class GeneralBattle(GeneralBuff, GeneralBattleAssets):
                 return
         logger.warning(f'Green name failed, best text: {best["name"]}[{best["similarity"]:.2f}]')
 
-    def switch_preset_team(self, enable: bool = False, preset_group: int = 1, preset_team: int = 1):
+    def _preset_row(self, selector: int | str, *, group: bool):
+        """定位上阵预设分组或队伍的点击区域。
+
+        数字分组 1~7 与数字队伍 1~4 直接使用固定坐标零 OCR 开销；
+        按名称选择或队伍序号超过第 4 队时，使用分栏 OCR（序号列与名称列分离）并支持向下滚动查找。
+        """
+        prefix = 'C_PRESET_GROUP_' if group else 'C_PRESET_TEAM_'
+        if isinstance(selector, int) and (group or selector <= 4):
+            return getattr(self, prefix + str(selector), None)
+
+        # 队伍序号列与名称列分栏识别，避免把纯数字名称误匹配成行号。
+        if group:
+            roi = (31, 236, 137, 439)
+        elif isinstance(selector, int):
+            roi = (211, 230, 45, 375)
+        else:
+            roi = (257, 230, 340, 375)
+        ocr = RuleOcr(
+            roi=roi,
+            area=roi,
+            mode='Full',
+            method='Default',
+            keyword='',
+            name='battle_preset_group' if group else 'battle_preset_team',
+        )
+        max_attempts = 1 if group else 4
+        target_text = str(selector).strip()
+        for attempt in range(max_attempts):
+            if attempt and not group:
+                self.device.swipe((535, 530), (535, 315), control_name='battle_preset_scroll')
+                time.sleep(0.4)
+            self.screenshot()
+            if not self.appear(self.I_PRESET_ENSURE):
+                return None
+            for result in ocr.detect_and_ocr(self.device.image, logDisplay=False):
+                if result.ocr_text.strip() == target_text:
+                    y = roi[1] + round(float(result.box[:, 1].mean()))
+                    if group:
+                        rows = [getattr(self, prefix + str(i)) for i in range(1, 8)]
+                        return min(rows, key=lambda row: abs(row.roi_back[1] + 25 - y))
+                    area = (195, max(0, y - 15), 464, 30)
+                    return RuleClick(roi_front=area, roi_back=area, name=ocr.name)
+        return None
+
+    def switch_preset_team(self, enable: bool = False, preset_group: int | str = 1, preset_team: int | str = 1):
         """
         切换预设的队伍，要求是在不锁定队伍时的情况下。
 
         Args:
             enable: 是否启用切换预设。
-            preset_group: 目标预设组编号。
-            preset_team: 目标预设队伍编号。
+            preset_group: 目标预设组位置或名称。
+            preset_team: 目标预设队伍位置或名称。
 
         Returns:
             None: 成功时切换到目标预设，失败时保留当前阵容。
@@ -1001,9 +1047,10 @@ class GeneralBattle(GeneralBuff, GeneralBattleAssets):
                 continue
         logger.info("Click preset button")
 
-        tmp = self.__getattribute__("C_PRESET_GROUP_" + str(preset_group))
+        tmp = self._preset_row(preset_group, group=True)
         if tmp is None:
-            tmp = self.C_PRESET_GROUP_1
+            logger.warning(f"未找到上阵预设组 {preset_group!r}")
+            return
         color_size = [self.C_PRESET_GROUP_1.roi_back[2], self.C_PRESET_GROUP_1.roi_back[3]]
         unselected_color = (224.9, 208.3, 187.4)
         logger.info("Select preset group")
@@ -1023,9 +1070,10 @@ class GeneralBattle(GeneralBuff, GeneralBattleAssets):
             break
 
         time.sleep(0.5)
-        tmp = self.__getattribute__("C_PRESET_TEAM_" + str(preset_team))
+        tmp = self._preset_row(preset_team, group=False)
         if tmp is None:
-            tmp = self.C_PRESET_TEAM_1
+            logger.warning(f"未找到上阵预设队伍 {preset_team!r}")
+            return
         color_size = [5, 5]
         unselected_color = (216.8, 185.0, 146.8)
         logger.info("Select preset team")

@@ -1,6 +1,7 @@
 # This Python file uses the following encoding: utf-8
 # @author runhey
 # github https://github.com/runhey
+from time import monotonic
 from module.atom.ocr import RuleOcr
 from module.base.timer import Timer
 from module.exception import (
@@ -10,6 +11,7 @@ from module.exception import (
     GameNotRunningError,
 )
 from module.logger import logger
+from tasks.Chess.assets import ChessAssets
 from tasks.GameUi.assets import GameUiAssets
 from tasks.GameUi.chess_battle import ChessBattleNavigationMixin
 from tasks.Restart.assets import RestartAssets
@@ -17,6 +19,7 @@ from tasks.base_task import BaseTask
 
 # 登录期间 MPay 弹窗「关掉又重弹」的容忍上限，超过说明回车已走不出去，交 Restart 重建
 DESKTOP_MPAY_CLOSE_LIMIT = 5
+LOGIN_RED_CLOSE_LIMIT = 3
 
 O_SOUL_OVERFLOW_DIALOG = RuleOcr(
     roi=(380, 250, 520, 150),
@@ -78,6 +81,80 @@ class LoginService(
 ):
     character: str
 
+    # 对局返回提示有不同活动文案及按钮皮肤，模板之外按正文和按钮文字识别。
+    O_INTERRUPTED_MATCH = RuleOcr(
+        roi=(350, 220, 580, 300),
+        area=(350, 220, 580, 300),
+        mode='Full',
+        method='Default',
+        keyword='',
+        name='login_interrupted_match',
+    )
+
+    def _handle_interrupted_match_popup(self, preserve_battle: bool = False) -> bool:
+        """返回 True 表示弹窗仍占据画面，即使按钮在冷却也不能操作庭院。"""
+        if preserve_battle:
+            # 福利寮续战模式严禁取消战斗弹窗
+            return False
+        for rule in (self.I_CANCEL_BATTLE, self.I_UI_CANCEL):
+            if self.appear(rule):
+                self.appear_then_click(rule, interval=0.8)
+                logger.info('Dismiss interrupted match return prompt')
+                return True
+        if self.device.image is None:
+            self._interrupted_match_popup_since = None
+            return False
+        results = self.O_INTERRUPTED_MATCH.detect_and_ocr(self.device.image, logDisplay=False)
+        text = ''.join(''.join(r.ocr_text.split()) for r in results)
+        is_prompt = (
+            any(word in text for word in ('返回', '继续', '重返'))
+            and any(word in text for word in ('棋局', '战斗', '对局', '战场'))
+        )
+        if not is_prompt:
+            self._interrupted_match_popup_since = None
+            return False
+        now = monotonic()
+        since = getattr(self, '_interrupted_match_popup_since', None)
+        if since is None:
+            self._interrupted_match_popup_since = now
+        elif now - since > 15:
+            raise GameStuckError('Interrupted match return prompt could not be dismissed')
+        # 保持已有恢复策略：取消返回，随后处理结算或回到庭院。
+        for result in results:
+            label = ''.join(result.ocr_text.split())
+            if label not in ('取消', '暂不', '不返回', '放弃', '否'):
+                continue
+            x = self.O_INTERRUPTED_MATCH.roi[0] + round(float(result.box[:, 0].mean()))
+            y = self.O_INTERRUPTED_MATCH.roi[1] + round(float(result.box[:, 1].mean()))
+            if y < 360:
+                continue
+            if getattr(self, '_interrupted_match_last_click', 0) + 0.8 <= now:
+                self.device.click(x, y, control_name='LOGIN_INTERRUPTED_MATCH_CANCEL')
+                self._interrupted_match_last_click = now
+                logger.info(f'Dismiss interrupted match return prompt by OCR: {text}')
+            break
+        return True
+
+    def _recover_chess_to_courtyard(self) -> bool:
+        """处理登录时遗留的棋局（大厅/结算/战中），从棋局大厅沿导航返回庭院。"""
+        if self.appear(self.I_CHECK_CHESS):
+            pass
+        elif self.chess_result_page_visible():
+            self.return_to_chess_lobby()
+        elif self.appear(self.I_CHECK_CHESS_BATTLE) or self.appear(ChessAssets.I_SELECT_SIXREALMS):
+            if not self.Chess_Exit():
+                raise GameStuckError('Unfinished Chess match did not return to lobby')
+        else:
+            return False
+
+        # 页面注册也会加载 LoginService，在实际进入导航时再导入。
+        from tasks.GameUi.game_ui import GameUi
+        from tasks.GameUi.default_pages import page_main
+
+        logger.info('Login recovery: return from Chess lobby to courtyard')
+        GameUi(config=self.config, device=self.device).goto_page(page_main, skip_first_screenshot=False)
+        return True
+
     def __init__(self, *wargs, **kwargs):
         super().__init__(*wargs, **kwargs)
         self.character = self.config.restart.login_character_config.character
@@ -91,6 +168,8 @@ class LoginService(
         :return:
         """
         logger.hr('App login')
+        self._interrupted_match_popup_since = None
+        self._interrupted_match_last_click = 0
         self.device.stuck_record_add('LOGIN_CHECK')
 
         confirm_timer = Timer(1.5, count=2).start()
@@ -101,6 +180,9 @@ class LoginService(
         enter_game_fallback_used = False
         popup_handled = 0
         not_running_streak = 0
+        red_close_clicks = 0
+        red_close_clear_frames = 0
+        red_close_timer = Timer(0.6)
 
         def handle_desktop_login_popup() -> bool:
             """登录期间处理 MPay 弹窗，返回是否刚关闭了弹窗。
@@ -143,27 +225,12 @@ class LoginService(
                     raise RequestHumanTakeover('检测到续战提示，但未能确认继续按钮')
                 self.battle_resume_prompt = True
                 return True
-            if self.appear_then_click(
-                self.I_UI_CANCEL,
-                interval=0.8,
-            ):
-                logger.info(
-                    'Cancel returning to interrupted Chess battle; '
-                    'wait for result flow'
-                )
+            if self._handle_interrupted_match_popup(preserve_battle=preserve_battle):
+                confirm_timer.reset()
                 continue
-            if self.appear(self.I_CHECK_CHESS):
-                logger.info(
-                    'Login recovery reached Chess lobby; '
-                    'finish recovery without returning to courtyard'
-                )
-                return True
-            if self.chess_result_flow_visible():
-                logger.info(
-                    'Login recovery detected unfinished Chess result flow'
-                )
-                self.return_to_chess_lobby()
-                return True
+            if self._recover_chess_to_courtyard():
+                confirm_timer.reset()
+                continue
             if self.appear_then_click(self.I_CANCEL_UPDATE, interval=1):
                 logger.info('Cancel engine update')
                 continue
@@ -171,6 +238,7 @@ class LoginService(
                 self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS, interval=0.2)
                 or self.appear(self.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL, interval=0.2)
             )
+            red_close_visible = self.appear(self.I_UI_BACK_RED)
             if self.appear(self.I_CHECK_MAIN, interval=0.2) and not records_visible:
                 logger.info('The main had already appeared, but shikigami records had not yet appeared')
                 if self.appear(self.I_LOGIN_SCROOLL_CLOSE_DECADE):
@@ -180,13 +248,13 @@ class LoginService(
                     self.C_LOGIN_SCROLL_CLOSE_AREA, interval=2
                 ):
                     continue
-            if records_visible:
+            if records_visible and not red_close_visible:
                 if confirm_timer.reached():
                     logger.info('Login to main confirm (shikigami records button appears)')
                     break
             else:
                 confirm_timer.reset()
-            if records_visible:
+            if records_visible and not login_success:
                 logger.info('Login success: shikigami records button appears')
                 login_success = True
             if self.appear(self.I_HARVEST_ZIDU, interval=1):
@@ -208,9 +276,22 @@ class LoginService(
             if self.appear_then_click(self.I_WATCH_VIDEO_CANCEL, interval=0.6):
                 logger.info('Close video')
                 continue
-            if self.appear_then_click(self.I_UI_BACK_RED, interval=0.6):
-                logger.info('Close red close')
+            if red_close_visible:
+                red_close_clear_frames = 0
+                if not red_close_timer.reached():
+                    continue
+                if red_close_clicks >= LOGIN_RED_CLOSE_LIMIT:
+                    raise GameStuckError(
+                        f'登录红叉点击 {red_close_clicks} 次后仍可见，区域 {self.I_UI_BACK_RED.roi_front}'
+                    )
+                self.click(self.I_UI_BACK_RED)
+                red_close_clicks += 1
+                red_close_timer.reset()
+                logger.info(f'关闭登录红叉（{red_close_clicks}/{LOGIN_RED_CLOSE_LIMIT}）')
                 continue
+            red_close_clear_frames += 1
+            if red_close_clear_frames >= 2:
+                red_close_clicks = 0
             if self.appear_then_click(self.I_UI_BACK_YELLOW, interval=0.6):
                 logger.info('Close yellow close')
                 continue

@@ -4,9 +4,14 @@
 from time import sleep
 from typing import Union
 
+import numpy as np
+
 from module.atom.click import RuleClick
 from module.atom.long_click import RuleLongClick
 from module.atom.ocr import RuleOcr
+from module.atom.swipe import RuleSwipe
+from module.base.timer import Timer
+from module.exception import GameStuckError
 from tasks.base_task import BaseTask
 from tasks.Component.SwitchSoul.assets import SwitchSoulAssets
 from module.logger import logger
@@ -20,6 +25,13 @@ def switch_parser(switch_str: str) -> tuple:
 
 
 class SwitchSoul(BaseTask, SwitchSoulAssets):
+    # 缩短单次滑动后增加次数上限，保持长列表的搜索覆盖范围。
+    MAX_SOUL_GROUP_SWIPES = 24
+    MAX_SOUL_TEAM_SWIPES = 80
+    SOUL_LIST_SETTLE_DELAY = 0.8
+    SOUL_LIST_FRAME_INTERVAL = 0.35
+    SOUL_LIST_MAX_FRAMES = 15
+    SOUL_LIST_OCR_ATTEMPTS = 3
 
     def run_switch_soul(self, target: tuple | list[tuple] | str):
         """
@@ -162,34 +174,89 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
             self.click_preset()
             self.switch_soul_by_name(groupName, teamName)
 
+    @staticmethod
+    def _soul_name_position(ocr: RuleOcr, results, name: str | None) -> tuple[int, int] | None:
+        for result in results:
+            if result.ocr_text == name:
+                x = ocr.roi[0] + round(float(result.box[:, 0].mean()))
+                y = ocr.roi[1] + round(float(result.box[:, 1].mean()))
+                return x, y
+        return None
+
+    @staticmethod
+    def _soul_list_images_equal(previous: np.ndarray, current: np.ndarray) -> bool:
+        """容忍少量渲染噪声，按原坐标比较文字区域，避免 OCR 抖动影响边界判断。"""
+        if previous.shape != current.shape or not current.size:
+            return False
+        difference = np.abs(previous.astype(np.int16) - current.astype(np.int16))
+        changed = np.max(difference, axis=2) > 20 if difference.ndim == 3 else difference > 20
+        return bool(np.mean(changed) <= 0.01)
+
+    def _read_stable_soul_list(
+        self, ocr: RuleOcr, name: str | None,
+    ) -> tuple[tuple[int, int] | None, np.ndarray | None]:
+        """连续两次帧间比较稳定后识别，初次及滑动后均最多识别三帧。"""
+        previous = None
+        stable_frames = 0
+        attempts = 0
+        x, y, width, height = ocr.roi
+        for index in range(self.SOUL_LIST_MAX_FRAMES):
+            if index:
+                sleep(self.SOUL_LIST_FRAME_INTERVAL)
+            self.screenshot()
+            current = self.device.image[y:y + height, x:x + width].copy()
+            if previous is not None and self._soul_list_images_equal(previous, current):
+                stable_frames += 1
+            else:
+                stable_frames = 0
+            previous = current
+            if stable_frames < 2:
+                continue
+            if name is None:
+                return None, current
+            results = ocr.detect_and_ocr(self.device.image, logDisplay=False)
+            attempts += 1
+            logger.debug(f'Soul list {ocr.name} OCR {attempts}: {[r.ocr_text for r in results]}')
+            position = self._soul_name_position(ocr, results, name)
+            if position is not None or attempts >= self.SOUL_LIST_OCR_ATTEMPTS:
+                return position, current
+        return None, None
+
+    def _scan_soul_list(
+        self, ocr: RuleOcr, swipe: RuleSwipe, max_swipes: int, name: str | None = None,
+    ) -> tuple[int, int] | None:
+        """稳定后多帧识别；连续两次滑动未移动列表时停止该方向搜索。"""
+        previous = None
+        stationary_swipes = 0
+        for index in range(max_swipes + 1):
+            sleep(self.SOUL_LIST_SETTLE_DELAY)
+            position, current = self._read_stable_soul_list(ocr, name)
+            if position is not None:
+                return position
+            if current is None:
+                raise GameStuckError(f'Soul list did not stabilize: {ocr.name}')
+            if previous is not None:
+                if self._soul_list_images_equal(previous, current):
+                    stationary_swipes += 1
+                else:
+                    stationary_swipes = 0
+                    # 只有确认列表移动才清除此滑动的历史，不清除其他操作的保护。
+                    self.device.click_record_remove(swipe.name)
+            if stationary_swipes >= 2 or index == max_swipes:
+                break
+            previous = current
+            self.swipe(swipe)
+        return None
+
     def _find_ocr_item_with_swipe(self, ocr_rule, target_name: str, first_swipe, second_swipe,
                                   max_swipes_per_dir: int = 8) -> bool:
-        """先检查当前屏是否已存在目标；仅在未命中时按随机化短停顿渐进滑动查找，避免每次无脑划到顶。"""
-        import random
-
-        def _has_target() -> tuple[bool, str]:
-            self.screenshot()
-            results = ocr_rule.detect_and_ocr(self.device.image)
-            texts = [result.ocr_text for result in results]
-            return bool(set(texts).intersection({target_name})), str(texts)
-
-        found, prev_text = _has_target()
-        if found:
-            return True
-
-        for swipe_rule in (first_swipe, second_swipe):
-            last_text = prev_text
-            for _ in range(max_swipes_per_dir):
-                self.swipe(swipe_rule, duration=(0.45, 0.75))
-                sleep(round(random.uniform(0.7, 1.3), 2))
-                found, curr_text = _has_target()
-                if found:
-                    return True
-                if curr_text == last_text:
-                    break
-                last_text = curr_text
-            prev_text = last_text
-        return False
+        """兼容入口：按稳定帧 + 像素触底检测双向查找目标名称。"""
+        pos = self._scan_soul_list(
+            ocr_rule, first_swipe, max_swipes_per_dir, target_name,
+        ) or self._scan_soul_list(
+            ocr_rule, second_swipe, max_swipes_per_dir, target_name,
+        )
+        return pos is not None
 
     def switch_soul_by_name(self, groupName, teamName):
         """
@@ -197,47 +264,50 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
         :return:
         """
         logger.hr('Switch soul by name')
-        # 优先直接识别当前屏分组；未命中再渐进滑动查找，避免每次先划到顶
-        self._find_ocr_item_with_swipe(
-            self.O_SS_GROUP_NAME,
-            groupName,
-            self.S_SS_GROUP_SWIPE_DOWN,
-            self.S_SS_GROUP_SWIPE_UP,
+        group_ocr = self.O_SS_GROUP_NAME
+        group_position = self._scan_soul_list(
+            group_ocr, self.S_SS_GROUP_SWIPE_DOWN, self.MAX_SOUL_GROUP_SWIPES, groupName,
+        ) or self._scan_soul_list(
+            group_ocr, self.S_SS_GROUP_SWIPE_UP, self.MAX_SOUL_GROUP_SWIPES, groupName,
         )
+        if group_position is None:
+            logger.warning(f'Switch soul group not found: {groupName}')
+            return False
         logger.info('Locate target group')
-
-        # 选中分组
-        while 1:
-            self.screenshot()
-            self.O_SS_GROUP_NAME.keyword = groupName
-            if self.ocr_appear_click(self.O_SS_GROUP_NAME):
-                break
+        self.device.click(*group_position, control_name=group_ocr.name)
         logger.info(f'Select group {groupName}')
+        sleep(0.6)
 
-        # 优先直接识别当前屏阵容；未命中再渐进滑动查找，避免每次先划到顶
-        self._find_ocr_item_with_swipe(
-            self.O_SS_TEAM_NAME,
-            teamName,
-            self.S_SS_TEAM_SWIPE_UP,
-            self.S_SS_TEAM_SWIPE_DOWN,
+        team_ocr = self.O_SS_TEAM_NAME
+        team_position = self._scan_soul_list(
+            team_ocr, self.S_SS_TEAM_SWIPE_UP, self.MAX_SOUL_TEAM_SWIPES, teamName,
+        ) or self._scan_soul_list(
+            team_ocr, self.S_SS_TEAM_SWIPE_DOWN, self.MAX_SOUL_TEAM_SWIPES, teamName,
         )
+        if team_position is None:
+            logger.warning(f'Switch soul team not found in {groupName}: {teamName}')
+            return False
         logger.info('Locate target team')
 
-        # 选中分组
         logger.info(f'Select team {teamName}')
-        # 切换御魂
-        cnt_click: int = 0
-        self.O_SS_TEAM_NAME.keyword = teamName
-        while 1:
+        x, _ = self.I_SOU_CLICK_PRESENT.coord()
+        self.device.click(x=x, y=team_position[1], control_name=team_ocr.name)
+        clicks = 1
+        retry = Timer(1.5).start()
+        timeout = Timer(8).start()
+        while clicks < 4 and not timeout.reached():
             self.screenshot()
-            if cnt_click >= 4:
-                break
             if self.appear_then_click(self.I_UI_CONFIRM, interval=0.8):
                 continue
-            if self.ocr_appear_click_by_rule(self.O_SS_TEAM_NAME, self.I_SOU_CLICK_PRESENT, interval=1.5):
-                cnt_click += 1
-                continue
+            if retry.reached_and_reset():
+                results = team_ocr.detect_and_ocr(self.device.image, logDisplay=False)
+                position = self._soul_name_position(team_ocr, results, teamName)
+                if position is not None:
+                    self.device.click(x=x, y=position[1], control_name=team_ocr.name)
+                    clicks += 1
+        self.ui_click_until_disappear(self.I_UI_CONFIRM, timeout=4)
         logger.info(f'Switch soul_one group {groupName} team {teamName}')
+        return True
 
     def ocr_appear_click_by_rule(self,
                                  target: RuleOcr,

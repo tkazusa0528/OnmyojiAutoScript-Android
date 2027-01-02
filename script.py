@@ -652,6 +652,9 @@ class Script:
         from module.atom.click import RuleClick
         RuleClick.reset_task_points()
         set_ocr_logging_enabled(self.config.global_game.ocr.save_ocr_log)
+        run_config = self.config
+        previous_navigation_policy = getattr(run_config, 'defer_task_courtyard_return', False)
+        run_config.defer_task_courtyard_return = bool(run_config.model.running_task) and command != 'GotoMain'
         try:
             cooperation = self.__dict__.get('_cooperation')
             self.config.cooperation_runtime = cooperation
@@ -680,6 +683,8 @@ class Script:
             task_runner.run()
         except Exception as e:
             return self._handle_task_exception(e, command)
+        finally:
+            run_config.defer_task_courtyard_return = previous_navigation_policy
         return False
 
     def loop(self):

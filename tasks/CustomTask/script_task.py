@@ -7,7 +7,6 @@ from module.logger import logger
 from tasks.Component.SwitchAccount.switch_account import SwitchAccount
 from tasks.CustomTask.config import TASK_TYPES
 from tasks.GameUi.game_ui import GameUi
-from tasks.GameUi.page import page_main
 from tasks.MetaDemon.config import MetaDemonMode
 
 
@@ -20,6 +19,7 @@ class EntryConfig:
     """Provide a private task configuration and capture its scheduling outcome."""
 
     cooperation_runtime = None
+    defer_task_courtyard_return = True
 
     def __init__(self, config, entry, settings):
         self._config = config
@@ -66,17 +66,26 @@ class ScriptTask(GameUi):
         return None
 
     def run(self):
-        entries = [entry.model_copy(deep=True) for entry in self.config.model.custom_task.entries]
+        custom_task = self.config.model.custom_task
+        entries = [entry.model_copy(deep=True) for entry in custom_task.entries]
+        saved_id = custom_task.progress.current_entry
+        start = next((index for index, entry in enumerate(entries) if entry.id == saved_id), 0)
+        remaining = entries[start:]
+        if start:
+            logger.info(f'自定义任务从第 {start + 1}/{len(entries)} 项继续')
         success = bool(entries)
         if not entries:
             logger.info('自定义任务列表为空')
-        for index, entry in enumerate(entries, 1):
+            self._save_progress('')
+        for index, entry in enumerate(remaining, start + 1):
             error = self.entry_error(entry)
             if error:
                 logger.warning(f'自定义任务第 {index} 项：{error}')
                 self.set_next_run('CustomTask', success=False, finish=True)
                 raise TaskEnd
-        for index, entry in enumerate(entries, 1):
+        if remaining:
+            self._save_progress(remaining[0].id)
+        for index, entry in enumerate(remaining, start + 1):
             label = TASK_TYPES[entry.type][0]
             logger.hr(f'自定义任务 {index}/{len(entries)}：{label}', 2)
             self.device.stuck_record_clear()
@@ -85,9 +94,19 @@ class ScriptTask(GameUi):
                 logger.warning(f'自定义任务第 {index} 项（{label}）未完成，停止本轮')
                 success = False
                 break
+            self._save_progress(entries[index].id if index < len(entries) else '')
         self.set_next_run('CustomTask', success=success, finish=True)
-        self.goto_page(page_main)
+        self.finish_task_navigation()
         raise TaskEnd
+
+    def _save_progress(self, entry_id: str) -> None:
+        model = self.config.model
+        if model.custom_task.progress.current_entry == entry_id:
+            return
+        data = model.read_json(model.config_name)
+        data.setdefault('custom_task', {}).setdefault('progress', {})['current_entry'] = entry_id
+        model.write_json(model.config_name, data)
+        model.custom_task.progress.current_entry = entry_id
 
     def run_entry(self, entry):
         error = self.entry_error(entry)

@@ -478,6 +478,8 @@
   "lock_team_enable_help": "如果锁定阵容将无法启用预设队伍、加成功能",
   "preset_enable": "启用切换预设队伍",
   "preset_enable_help": "将会在第一次战斗的时候切换队伍预设",
+  "preset_group_team": "上阵预设分组设置",
+  "battle_preset_help": "格式：#组号,队号（如 #1,1 或 #1,5，组 1~7、队 1~20）或 组名,队名（如 魂土,一队），支持混写（如 #1,道馆、魂土,#5）",
   "preset_group": "第 X 个预设组",
   "preset_group_help": "可选[1~7]",
   "preset_team": "第 X 个预设队伍",

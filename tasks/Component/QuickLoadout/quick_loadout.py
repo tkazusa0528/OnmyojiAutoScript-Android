@@ -313,50 +313,57 @@ class QuickLoadout(BaseTask, SwitchSoulAssets):
                 best_y = self._result_center_y(result, ocr.roi[1])
         return best_y, best_score
 
-    def _select_group(self, layout: QuickLoadoutLayout, config: QuickLoadoutConfig) -> bool:
-        self._rewind_list(layout.group_ocr, layout.group_swipe_to_top, self.MAX_GROUP_SWIPES)
+    def _find_visible_name(self, ocr: RuleOcr, target: str):
+        self.screenshot()
+        results = ocr.detect_and_ocr(self.device.image, logDisplay=False)
+        y, score = self._find_name_y(ocr, target, results)
+        return y, score, tuple(result.ocr_text for result in results)
+
+    def _find_list_name(
+        self, ocr: RuleOcr, target: str, swipe_to_top: RuleSwipe, swipe_down: RuleSwipe, max_swipes: int,
+    ) -> tuple[int | None, float]:
+        """先扫描当前可见区域，命中直接返回；未命中再划回顶部遍历。"""
+        y, score, _ = self._find_visible_name(ocr, target)
+        if y is not None and score >= 0.55:
+            return y, score
+
+        self._rewind_list(ocr, swipe_to_top, max_swipes)
         previous = None
         stable_count = 0
-        for _ in range(self.MAX_GROUP_SWIPES + 1):
-            self.screenshot()
-            results = layout.group_ocr.detect_and_ocr(self.device.image, logDisplay=False)
-            current = tuple(result.ocr_text for result in results)
-            y, score = self._find_name_y(layout.group_ocr, config.group_name, results)
+        for index in range(max_swipes + 1):
+            y, score, current = self._find_visible_name(ocr, target)
             if y is not None and score >= 0.55:
-                logger.info(f'Quick loadout group OCR matched {config.group_name} [{score:.2f}]')
-                self.device.click(layout.group_click_x, y, control_name='QUICK_LOADOUT_GROUP_OCR')
-                sleep(0.6)
-                return True
+                return y, score
             stable_count = stable_count + 1 if current and current == previous else 0
-            if stable_count >= 2:
+            if stable_count >= 2 or index == max_swipes:
                 break
             previous = current
-            self.swipe(layout.group_swipe_down)
+            self.swipe(swipe_down)
             sleep(0.6)
+        return None, 0.0
+
+    def _select_group(self, layout: QuickLoadoutLayout, config: QuickLoadoutConfig) -> bool:
+        y, score = self._find_list_name(
+            layout.group_ocr, config.group_name,
+            layout.group_swipe_to_top, layout.group_swipe_down, self.MAX_GROUP_SWIPES,
+        )
+        if y is not None:
+            logger.info(f'Quick loadout group OCR matched {config.group_name} [{score:.2f}]')
+            self.device.click(layout.group_click_x, y, control_name='QUICK_LOADOUT_GROUP_OCR')
+            sleep(0.6)
+            return True
         logger.warning(f'Quick loadout group not found: {config.group_name}')
         return False
 
     def _select_preset_row(self, layout: QuickLoadoutLayout, config: QuickLoadoutConfig) -> int | None:
-        self._rewind_list(layout.preset_ocr, layout.preset_swipe_to_top, self.MAX_PRESET_SWIPES)
-
-        previous = None
-        stable_count = 0
-        target_label = config.preset_name
-        for _ in range(self.MAX_PRESET_SWIPES + 1):
-            self.screenshot()
-            results = layout.preset_ocr.detect_and_ocr(self.device.image, logDisplay=False)
-            current = tuple(result.ocr_text for result in results)
-            y, score = self._find_name_y(layout.preset_ocr, config.preset_name, results)
-            if y is not None and score >= 0.55:
-                logger.info(f'Quick loadout preset matched {target_label} [{score:.2f}]')
-                return y
-            stable_count = stable_count + 1 if current and current == previous else 0
-            if stable_count >= 2:
-                break
-            previous = current
-            self.swipe(layout.preset_swipe_down)
-            sleep(0.6)
-        logger.warning(f'Quick loadout preset not found: {target_label}')
+        y, score = self._find_list_name(
+            layout.preset_ocr, config.preset_name,
+            layout.preset_swipe_to_top, layout.preset_swipe_down, self.MAX_PRESET_SWIPES,
+        )
+        if y is not None:
+            logger.info(f'Quick loadout preset matched {config.preset_name} [{score:.2f}]')
+            return y
+        logger.warning(f'Quick loadout preset not found: {config.preset_name}')
         return None
 
     def _equip_quick_loadout_souls(self, layout: QuickLoadoutLayout, row_y: int) -> None:

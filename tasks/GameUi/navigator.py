@@ -488,25 +488,48 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         path.reverse()
         return path
 
-    def _refresh_current_page(self, destination: Page, skip_first_screenshot: bool) -> Page | None:
+    def _refresh_current_page(
+        self,
+        destination: Page,
+        skip_first_screenshot: bool,
+        *,
+        confirm_cached: bool = True,
+    ) -> Page | None:
         """优先确认缓存当前页，失败后再执行作用域识别与全量兜底。
+
+        识别前最多清理 2 轮 `I_UI_REWARD` 奖励遮罩，避免弹窗挡住页面特征。
 
         Args:
             destination: 当前导航目标页面。
             skip_first_screenshot: 是否复用当前截图。
+            confirm_cached: 是否允许先确认缓存页；跳转失败重检时传 False。
 
         Returns:
             当前稳定页面；无法识别时返回 `None`。
         """
 
         current = self.navigator.current_page
-        if current is not None and self.confirm_page(current, skip_first_screenshot=skip_first_screenshot):
-            return current
-        return self._detect_current_page_with_fallback(
-            skip_first_screenshot=skip_first_screenshot,
-            categories=self._navigation_detect_categories(destination),
-            context="goto_page",
-        )
+        clear_reward = destination.key not in {'page_reward', 'page_chess_result'}
+        self.maybe_screenshot(skip_first_screenshot)
+        reward = GlobalGameAssets.I_UI_REWARD
+        for _ in range(2):
+            if clear_reward and self.appear(reward):
+                self.navigator.current_page = None
+                current = None
+                self.click(GlobalGameAssets.C_UI_REWARD)
+                self.screenshot()
+                if self.appear(reward):
+                    continue
+            if not confirm_cached or current is None or not self.confirm_page(current, skip_first_screenshot=True):
+                current = self._detect_current_page_with_fallback(
+                    skip_first_screenshot=True,
+                    categories=self._navigation_detect_categories(destination),
+                    context="goto_page",
+                )
+            if not clear_reward or not self.appear(reward):
+                return current
+        self.navigator.current_page = None
+        return None
 
     def _wait_for_destination(self, destination: Page, timeout: float = 4.0) -> bool:
         """等待下一页面稳定出现。
@@ -525,6 +548,26 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 self.navigator.current_page = destination
                 return True
         return False
+
+    def _recover_town_navigation(self, transition: Transition) -> None:
+        """町中入口失败且仍在町中时，经庭院重新进入后交给外层重试。"""
+        current = self.navigator.current_page
+        if (transition.source.key != 'page_town'
+                or transition.destination.key == 'page_main'
+                or current is None or current.key != 'page_town'):
+            return
+        back = next((edge for edge in current.transitions
+                     if edge.destination.key == 'page_main'), None)
+        if back is None:
+            return
+        enter = next((edge for edge in back.destination.transitions
+                      if edge.destination.key == 'page_town'), None)
+        if enter is None:
+            return
+        logger.info('Town entrance unavailable: return to courtyard '
+                    'and re-enter town before retrying image recognition')
+        if self._execute_transition(back):
+            self._execute_transition(enter)
 
     def _execute_transition(self, transition: Transition) -> bool:
         """执行一条导航边。
@@ -555,10 +598,10 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             self._run_hooks(transition.on_enter_failure)
             penalty = self.navigator.add_penalty(transition)
             logger.warning(f"Transition failed before leaving {source}: {transition.key}, penalty={penalty:.1f}")
-            self.navigator.current_page = self._detect_current_page_with_fallback(
-                skip_first_screenshot=False,
-                categories=self._navigation_detect_categories(destination),
+            self.navigator.current_page = self._refresh_current_page(
+                destination, skip_first_screenshot=False, confirm_cached=False,
             )
+            self._recover_town_navigation(transition)
             return False
 
         if self._wait_for_destination(destination):
@@ -583,10 +626,10 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         self._run_hooks(transition.on_enter_failure)
         penalty = self.navigator.add_penalty(transition)
         logger.warning(f"Transition cannot reach {destination}: {transition.key}, penalty={penalty:.1f}")
-        self.navigator.current_page = self._detect_current_page_with_fallback(
-            skip_first_screenshot=False,
-            categories=self._navigation_detect_categories(destination),
+        self.navigator.current_page = self._refresh_current_page(
+            destination, skip_first_screenshot=False, confirm_cached=False,
         )
+        self._recover_town_navigation(transition)
         return False
 
     def _collect_page_check_results(self, destination: Page) -> list[str]:
@@ -790,6 +833,16 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             Timer(confirm_wait, count=int(confirm_wait // 0.5)).start().wait()
         logger.attr(f'{time.time() - start_time:.1f}s', f"Page arrived {destination}")
         return True
+
+    def finish_task_navigation(self, target: Page | None = None) -> bool:
+        """任务收尾导航由调度器决定；连续运行时保留当前页面。"""
+        if getattr(self.config, 'defer_task_courtyard_return', False):
+            logger.info('Keep current page for scheduler handoff; return to courtyard only when idle')
+            return True
+        if target is None:
+            from tasks.GameUi.default_pages import page_main
+            target = page_main
+        return self.goto_page(target)
 
     def goto_page(self, destination: Page, confirm_wait: float = 0, skip_first_screenshot: bool = True,
                   timeout: int = 30, *, accepted_pages: tuple[Page, ...] = ()) -> bool | None:

@@ -90,6 +90,7 @@ class Cooperation:
             try:
                 if not self._owner_thread.is_alive():
                     with self.connect() as db:
+                        db.execute('DELETE FROM battle_states WHERE source=?', (self.name,))
                         db.execute('DELETE FROM runners WHERE name=?', (self.name,))
                     return
                 self.publish()
@@ -103,6 +104,7 @@ class Cooperation:
         with self.connect() as db:
             db.execute('DELETE FROM room_checks WHERE source=? OR target=?',
                            (self.name, self.name))
+            db.execute('DELETE FROM battle_states WHERE source=?', (self.name,))
             db.execute('DELETE FROM runners WHERE name=?', (self.name,))
 
     def request_room_check(self, task, peer):
@@ -117,6 +119,19 @@ class Cooperation:
         with self.connect() as db:
             db.execute('INSERT OR REPLACE INTO battle_states VALUES (?, ?, ?, ?, ?, ?)',
                        (self.name, peer, task, session, json.dumps(payload, ensure_ascii=False), time.time()))
+
+    def clear_outgoing_battle_states(self, task=None, peer=None):
+        """Remove outgoing battle states published by this instance."""
+        clauses = ['source=?']
+        params = [self.name]
+        if task is not None:
+            clauses.append('task=?')
+            params.append(task)
+        if peer is not None:
+            clauses.append('target=?')
+            params.append(peer)
+        with self.connect() as db:
+            db.execute(f"DELETE FROM battle_states WHERE {' AND '.join(clauses)}", params)
 
     def peer_battle_state(self, task, peer):
         with self.connect() as db:

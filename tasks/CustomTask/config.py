@@ -50,8 +50,17 @@ class CustomTaskEntry(BaseModel):
         return TASK_TYPES[self.type][1].model_validate(self.settings)
 
 
+class CustomTaskProgress(ConfigBase):
+    current_entry: str = Field(
+        default='',
+        title='当前执行到的任务',
+        description='如3.账号切换，留空从第1项开始',
+    )
+
+
 class CustomTask(ConfigBase):
     scheduler: Scheduler = Field(default_factory=Scheduler)
+    progress: CustomTaskProgress = Field(default_factory=CustomTaskProgress)
     entries: list[CustomTaskEntry] = Field(default_factory=list)
 
     @field_validator('entries')
@@ -65,6 +74,20 @@ class CustomTask(ConfigBase):
 
     def entry(self, entry_id: str):
         return next((entry for entry in self.entries if entry.id == entry_id), None)
+
+    def _progress_labels(self):
+        return {entry.id: f'{index}.{TASK_TYPES[entry.type][0]}'
+                for index, entry in enumerate(self.entries, 1)}
+
+    def oasx_args(self, groups):
+        groups['progress'][0]['value'] = self._progress_labels().get(self.progress.current_entry, '')
+        return groups
+
+    def set_progress_label(self, value: str) -> None:
+        number, dot, title = value.strip().partition('.')
+        label = f'{number.strip()}{dot}{title.strip()}'
+        self.progress.current_entry = next(
+            (entry_id for entry_id, name in self._progress_labels().items() if name == label), '')
 
     def list_payload(self):
         return {

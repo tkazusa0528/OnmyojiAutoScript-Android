@@ -43,6 +43,7 @@ class RoomType(str, Enum):
 
 
 class GeneralInvite(BaseTask, GeneralInviteAssets):
+    _friend_tabs_use_ocr = False
     timer_invite = None
     timer_wait = None
     timer_emoji = None  # 等待期间如果没有操作的话，可能会导致长时间无响应报错
@@ -101,15 +102,15 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             return False
         if is_first:
             _ = self.room_type
-            self.timer_invite = Timer(20)
+            self.timer_invite = Timer(FIRST_INVITE_RETRY_SECONDS)
             self.timer_invite.start()
             self.ensure_room_type(len(config.friend_list.split('\n')))
             self.invite_friends(config)
         else:
             self.timer_invite = Timer(invite_delay)
             self.timer_invite.start()
-            self.timer_emoji = Timer(20)
-            self.timer_emoji.start()
+        # 每轮邀请完成后重新计时，避免沿用上局或队员等待时的计时器。
+        emoji_timer = Timer(20).start() if not is_first or self.room_type == RoomType.BONDLING_FAIRYLAND else None
         wait_second = config.wait_time.second + config.wait_time.minute * 60
         self.timer_wait = Timer(wait_second)
         self.timer_wait.start()
@@ -125,15 +126,13 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             if not self.is_in_room():
                 continue
 
-            if self.timer_emoji and self.timer_emoji.reached():
-                self.timer_emoji.reset()
-                self.appear_then_click(self.I_GI_EMOJI_1)
-                self.appear_then_click(self.I_GI_EMOJI_2)
-
             # 点击挑战
             if self.room_check_can_fire(config):
                 if self.click_fire() is not False:
                     return True
+            elif emoji_timer and emoji_timer.reached_and_reset():
+                if not self.appear_then_click(self.I_GI_EMOJI_1):
+                    self.appear_then_click(self.I_GI_EMOJI_2)
             if self.timer_invite and self.timer_invite.reached():
                 if is_first:
                     logger.info('Invitation is triggered every 20s')
@@ -144,6 +143,8 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 invite_success = self.invite_friends(config)
                 if not is_first and self.room_type == RoomType.BONDLING_FAIRYLAND and not invite_success:
                     self._ensure_midway_bondling_invite(config)
+                if emoji_timer:
+                    emoji_timer.reset()
         return False
 
     def _ensure_midway_bondling_invite(self, config: InviteConfig) -> None:
@@ -541,48 +542,51 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         mapping = {'蔡友': '寮友', '路区': '跨区', '察友': '寮友', '区': '跨区'}
         return mapping.get(friend_class, friend_class)
 
-    def _read_friend_classes(self) -> list[str]:
+    def _read_friend_classes(self) -> dict[int, str]:
         """
         识别当前可用的好友分类页签。
-        :return: 分类列表，顺序与页签顺序一致
+        :return: 实际页签索引与分类名称
         """
-        raw_list = []
-        friend_class = []
+        friend_class = {}
         # 面板刚打开/动画中 OCR 可能读空或残缺，最多重试一次
         for attempt in range(2):
-            raw_list = [
-                self.O_F_LIST_1.ocr(self.device.image).replace(' ', '').replace('、', ''),
-                self.O_F_LIST_2.ocr(self.device.image).replace(' ', '').replace('、', ''),
-                self.O_F_LIST_3.ocr(self.device.image).replace(' ', '').replace('、', ''),
-                self.O_F_LIST_4.ocr(self.device.image).replace(' ', '').replace('、', '')
-            ]
-            friend_class = []
-            for item in raw_list:
-                if item is not None and item != '' and item in self.friend_class:
-                    friend_class.append(self._normalize_friend_class_name(item))
+            for index in range(4):
+                rule = getattr(self, f'O_F_LIST_{index + 1}')
+                text = rule.ocr(self.device.image).replace(' ', '').replace('、', '')
+                if text in self.friend_class:
+                    friend_class[index] = self._normalize_friend_class_name(text)
             if friend_class:
                 break
             if attempt == 0:
                 logger.info('Friend class OCR empty, retry once')
                 self.screenshot()
-        logger.info(f'Friend class: {friend_class}')
+        logger.info(f'Friend class: {list(friend_class.values())}')
         return friend_class
 
-    def _switch_friend_class(self, index: int) -> None:
+    def _switch_friend_class(self, index: int, expected_name: str | None = None) -> bool:
         """
         切换到指定索引的好友分类标签。
         :param index: 分类索引，0~3
+        :param expected_name: 当前面板该位置识别出的分类名称
         :return:
         """
-        match index:
-            case 0:
-                self.ui_click(self.I_FLAG_1_OFF, self.I_FLAG_1_ON, interval=1.2)
-            case 1:
-                self.ui_click(self.I_FLAG_2_OFF, self.I_FLAG_2_ON, interval=1.2)
-            case 2:
-                self.ui_click(self.I_FLAG_3_OFF, self.I_FLAG_3_ON, interval=1.2)
-            case 3:
-                self.ui_click(self.I_FLAG_4_OFF, self.I_FLAG_4_ON, interval=1.2)
+        if index not in range(4):
+            return False
+        if not self._friend_tabs_use_ocr:
+            off = getattr(self, f'I_FLAG_{index + 1}_OFF')
+            on = getattr(self, f'I_FLAG_{index + 1}_ON')
+            if self.ui_click_until_appear_or_timeout(off, on, interval=1.2, timeout=3):
+                return True
+        self.screenshot()
+        rule = getattr(self, f'O_F_LIST_{index + 1}')
+        text = rule.ocr(self.device.image).replace(' ', '').replace('、', '')
+        text = self._normalize_friend_class_name(text)
+        if text != (expected_name or ('好友', '最近', '寮友', '跨区')[index]):
+            logger.warning(f'Cannot confirm friend tab {index + 1}: {text!r}')
+            return False
+        logger.info(f'Click OCR friend tab: {text}')
+        self.click(rule)
+        return True
 
     def _select_current_page_friends(self, friend_list: list[str], selected_set: set[str]) -> None:
         """
@@ -595,41 +599,43 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             if name not in selected_set and self._detect_select(name):
                 selected_set.add(name)
 
-    def _select_recent_mode_friends(self, friend_class: list[str], friend_list: list[str], selected_set: set[str]) -> bool:
+    def _select_recent_mode_friends(self, friend_class: dict[int, str], friend_list: list[str], selected_set: set[str]) -> bool:
         """
         在“最近”分类下执行好友选择。
-        :param friend_class: 当前可用分类列表
+        :param friend_class: 当前可用分类映射（真实槽位索引 -> 分类名）
         :param friend_list: 目标好友名称列表
         :param selected_set: 已成功选中的好友集合（原地更新）
         :return: True 表示流程可继续，False 表示失败
         """
         logger.info('Find recent friend')
-        if '最近' not in friend_class:
+        recent_index = next((index for index, name in friend_class.items() if name == '最近'), None)
+        if recent_index is None:
             logger.warning('No recent friend')
             return False
-        recent_index = friend_class.index('最近')
-        self._switch_friend_class(recent_index)
+        if self._switch_friend_class(recent_index, '最近') is False:
+            return False
         sleep(0.5)
         self.wait_until_disappear(self.I_I_LOAD, timeout=5)
         logger.info('Now find friend in ”最近“')
         self._select_current_page_friends(friend_list, selected_set)
         return True
 
-    def _select_auto_mode_friends(self, friend_class: list[str], friend_list: list[str], selected_set: set[str]) -> None:
+    def _select_auto_mode_friends(self, friend_class: dict[int, str], friend_list: list[str], selected_set: set[str]) -> None:
         """
         自动遍历所有分类并尝试选择目标好友。
-        :param friend_class: 当前可用分类列表
+        :param friend_class: 当前可用分类映射（真实槽位索引 -> 分类名）
         :param friend_list: 目标好友名称列表
         :param selected_set: 已成功选中的好友集合（原地更新）
         :return:
         """
-        for index in range(len(friend_class)):
+        for index, name in friend_class.items():
             if len(selected_set) == len(friend_list):
                 break
-            self._switch_friend_class(index)
+            if self._switch_friend_class(index, name) is False:
+                continue
             sleep(0.5)
             self.wait_until_disappear(self.I_I_LOAD, timeout=5)
-            logger.info(f'Now find friend in {friend_class[index]}')
+            logger.info(f'Now find friend in {name}')
             self._select_current_page_friends(friend_list, selected_set)
 
     def _confirm_invite_and_validate(self, selected_set: set[str], friend_list: list[str], confirm_rule: RuleImage = None) -> bool:
