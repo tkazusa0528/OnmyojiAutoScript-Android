@@ -45,7 +45,7 @@ def _config_dir() -> Path:
 
 def signal_path(script_name: str) -> Path:
     safe_name = Path(str(script_name)).name
-    return _config_dir() / f'.welfare_trigger_{safe_name}.json'
+    return _config_dir() / f'.welfare_trigger_{safe_name}.trigger'
 
 
 def _lock_path(script_name: str) -> Path:

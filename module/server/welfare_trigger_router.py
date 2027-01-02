@@ -47,7 +47,10 @@ class WelfareTriggerRequest(BaseModel):
 
 
 def _available_configs() -> list[str]:
-    return [name for name in mm.all_script_files() if name != TEMPLATE_CONFIG]
+    return [
+        name for name in mm.all_script_files()
+        if name != TEMPLATE_CONFIG and not str(name).startswith('.')
+    ]
 
 
 def _resolve_target_scripts(requested: list[str]) -> list[str]:
