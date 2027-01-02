@@ -34,6 +34,12 @@ class PageRegistry:
             原始页面对象，便于链式使用。
         """
 
+        existing = cls._pages.get(page.key)
+        if existing is not None and existing is not page:
+            raise ValueError(
+                f"Duplicate page key registered: {page.key!r} "
+                f"(existing={existing.category!r}, new={page.category!r})"
+            )
         cls._pages[page.key] = page
         return page
 

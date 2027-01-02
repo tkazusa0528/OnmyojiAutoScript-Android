@@ -1,3 +1,5 @@
+from time import sleep
+
 from tasks.Dokan.assets import DokanAssets
 from tasks.GameUi.action import sequence
 from tasks.GameUi.default_pages import (page_shirin, page_shikigami_records, page_battle, page_battle_result,
@@ -12,21 +14,50 @@ page_shirin.connect(page_dokan_map, DokanAssets.I_SCENE_SHENSHE, key="page_shiri
 page_dokan_map.connect(page_shirin, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_dokan_map->page_shirin")
 
 
+def _find_dokan_map_candidates(task) -> list[tuple]:
+    """获取道馆地图上每个独立的候选框，避免将多个“万”合并成空地坐标。"""
+    ocr = task.O_DOKAN_MAP
+    if hasattr(ocr, 'detect_and_ocr') and hasattr(ocr, 'filter'):
+        boxed_results = ocr.detect_and_ocr(task.device.image)
+        if not boxed_results:
+            return []
+        index_list = ocr.filter(boxed_results, getattr(ocr, 'keyword', None))
+        if not index_list:
+            return []
+        roi_x, roi_y = ocr.roi[0], ocr.roi[1]
+        candidates = []
+        for index in index_list:
+            box = boxed_results[index].box
+            w = box[1, 0] - box[0, 0]
+            h = box[2, 1] - box[0, 1]
+            if w > 0 and h > 0:
+                candidates.append((box[0, 0] + roi_x, box[0, 1] + roi_y, w, h))
+        return candidates
+    pos = ocr.ocr_full(task.device.image)
+    if pos != (0, 0, 0, 0):
+        return [pos]
+    return []
+
+
 def map_enter_dokan(task) -> bool:
-    try_count = 0
-    while try_count < 5:
+    y_offsets = (-20, -35, -50)
+    for try_count, y_offset in enumerate(y_offsets):
         task.screenshot()
         if task.appear(task.I_RYOU_DOKAN_CHECK):
             return True
         if task.appear(task.I_RYOU_DOKAN_FINDING_DOKAN):
             return False
-        pos = task.O_DOKAN_MAP.ocr_full(task.device.image)
-        if pos != (0, 0, 0, 0):
-            x = pos[0] + pos[2] / 2  # 取中间
-            y = pos[1] - 20  # 往上偏移20
+        candidates = _find_dokan_map_candidates(task)
+        if candidates:
+            pos = candidates[try_count % len(candidates)]
+            x = pos[0] + pos[2] / 2  # 取单个候选框中心
+            y = max(0, pos[1] + y_offset)  # 往上偏移并逐轮微调
             task.device.click(x=x, y=y, control_name='dokan_map_goto_dokan')
-        try_count += 1
-    return False
+            sleep(0.8)
+        else:
+            sleep(0.5)
+    task.screenshot()
+    return bool(task.appear(task.I_RYOU_DOKAN_CHECK))
 
 
 # 道馆页面(必须道馆已经开启才可以调用)

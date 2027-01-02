@@ -29,6 +29,7 @@ from module.logger import logger
 class Device(DesktopDevice, Platform, Oasaos, Screenshot, Control, AppControl):
     image_roi_padding = 0
     _screen_size_checked = False
+    last_screenshot_monotonic: float = 0.0
     detect_record = set()
     click_record = deque(maxlen=15)
     stuck_timer = Timer(60, count=60).start()
@@ -164,6 +165,7 @@ class Device(DesktopDevice, Platform, Oasaos, Screenshot, Control, AppControl):
             super().screenshot()
 
         self.reset_image_batch_cache(self.image_frame_id)
+        self.last_screenshot_monotonic = time.monotonic()
         return self.image
 
     def release_during_wait(self):
@@ -313,7 +315,7 @@ class Device(DesktopDevice, Platform, Oasaos, Screenshot, Control, AppControl):
         self.stuck_record_clear()
         self.click_record_clear()
 
-    def wait_app_start_ready(self, timeout: float = 15.0, interval: float = 0.5) -> None:
+    def wait_app_start_ready(self, timeout: float = 15.0, interval: float = 0.5) -> bool:
         """
         在启动app后，等待包名切换成功且画面脱离纯黑状态。
 
@@ -322,6 +324,9 @@ class Device(DesktopDevice, Platform, Oasaos, Screenshot, Control, AppControl):
         Args:
             timeout: 最大等待秒数。
             interval: 每轮探测的间隔秒数。
+
+        Returns:
+            bool: 就绪返回 True，超时返回 False。
         """
         deadline = time.time() + timeout
         screenshot_method = self.screenshot_methods.get(
@@ -350,11 +355,12 @@ class Device(DesktopDevice, Platform, Oasaos, Screenshot, Control, AppControl):
             color = get_color(image, area=(0, 0, 1280, 720))
             if sum(color) >= 1:
                 logger.info(f'Game start ready, frame color: {color}')
-                return
+                return True
 
             time.sleep(interval)
 
         logger.info('Wait game start ready timeout, continue with login flow')
+        return False
 
 
 if __name__ == "__main__":

@@ -68,6 +68,7 @@ def _is_in_courtyard(task) -> bool:
     """判断当前是否位于庭院主页（兼容底部卷轴闭合与活动栏展开态）。"""
     return (
         task.appear(task.I_MAIN_GOTO_SHIKIGAMI_RECORDS)
+        or task.appear(task.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL)
         or task.appear(task.I_ACT_LIST_EXPAND)
         or task.appear(task.I_MAIN_SCROLL_CLOSE)
         or task.appear(task.I_CHECK_MAIN)

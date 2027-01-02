@@ -105,6 +105,7 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
             sleep(0.5)
         # 点击队伍
         target_team = get_team_asset(team)
+        clicked = False
         for i in range(3):
             sleep(0.8)
             self.screenshot()
@@ -117,8 +118,10 @@ class SwitchSoul(BaseTask, SwitchSoulAssets):
                     if not self.appear(self.I_UI_CONFIRM):
                         break
                 continue
-            if not self.appear_then_click(target_team, interval=3):
-                logger.warning(f'Click team {team} failed in group {group}')
+            if not clicked and self.appear_then_click(target_team, interval=0.5):
+                clicked = True
+        if not clicked:
+            logger.warning(f'Click team {team} failed in group {group}')
         # 兜底若还出现确认按钮则点击
         self.ui_click_until_disappear(self.I_UI_CONFIRM)
         logger.info(f'Switch soul_one group {group} team {team}')

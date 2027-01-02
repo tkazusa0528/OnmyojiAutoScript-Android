@@ -190,7 +190,7 @@ class GeneralBattleAssets:
 	#  
 	C_SAFE_RANDOM_CLICK_AREA_EXP = RuleScatter(roi_front=(5,63,1270,658), roi_back=(5,63,1270,658), polygons=[[(283, 720), (1274, 717), (1269, 180), (1264, 77), (1167, 73), (1114, 71), (1116, 95), (1116, 125), (654, 126), (655, 150), (958, 152), (1186, 151), (1202, 207), (1208, 525), (1265, 527), (1262, 704), (1069, 708), (689, 709), (687, 688), (286, 686)], [(5, 489), (58, 490), (64, 154), (600, 149), (599, 127), (417, 129), (414, 63), (120, 66), (117, 113), (8, 109)]], focus_count=8, functional=False, name="safe_random_click_area_exp")
 	#  
-	C_SAFE_RANDOM_CLICK_AREA_ACT = RuleScatter(roi_front=(0,55,1281,664), roi_back=(0,55,1281,664), polygon=[(0, 55), (1280, 57), (1278, 718), (6, 718), (100, 636), (136, 642), (140, 689), (667, 687), (1197, 678), (1194, 81), (89, 83), (92, 626), (0, 706)], focus_count=8, functional=False, name="safe_random_click_area_act")
+	C_SAFE_RANDOM_CLICK_AREA_ACT = RuleScatter(roi_front=(20,65,1240,635), roi_back=(20,65,1240,635), polygon=[(20, 65), (1260, 65), (1260, 700), (20, 700), (100, 636), (136, 642), (140, 689), (667, 687), (1197, 678), (1194, 81), (89, 83), (92, 626), (20, 692)], focus_count=8, functional=False, name="safe_random_click_area_act")
 
 
 	# Swipe Rule Assets

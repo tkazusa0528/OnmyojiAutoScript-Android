@@ -27,6 +27,9 @@ on host concepts means it never conflicts with upstream OAS; folding business se
 would couple both sides for good.
 """
 import asyncio
+import os
+import tempfile
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -43,6 +46,8 @@ android_app = APIRouter(prefix='/android', tags=['android'])
 
 TEMPLATE_CONFIG = 'template'
 MAX_LOG_TAIL = 2000
+RELOAD_ALAS_PATH = Path(__file__).resolve().parents[2] / 'config' / 'reloadalas'
+_suspend_lock = asyncio.Lock()
 
 
 def _config_names() -> list[str]:
@@ -205,6 +210,47 @@ async def android_update_config(request: Request):
     except ValueError as error:
         return JSONResponse({'ok': False, 'error': str(error)}, status_code=400)
     return {'ok': True, **config}
+
+
+@android_app.post('/update/suspend')
+async def android_update_suspend():
+    """更新前挂起：优雅停止所有运行中脚本与常驻工具，并将待恢复配置名原子写入 config/reloadalas。"""
+    async with _suspend_lock:
+        suspended = [name for name in _config_names() if _is_alive(name)]
+        for name in suspended:
+            process = _runner(name)
+            if process is not None:
+                try:
+                    await process.stop()
+                except Exception as error:
+                    logger.warning(f'android update suspend stop {name} failed: {error}')
+        if tool_process.alive:
+            await asyncio.to_thread(tool_process.stop)
+            await global_ws_manager.broadcast_state({"tool": tool_process.status()})
+        reload_path = RELOAD_ALAS_PATH
+        if suspended:
+            reload_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_name = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    dir=reload_path.parent,
+                    delete=False,
+                    mode='w',
+                    encoding='utf-8',
+                ) as tmp_file:
+                    tmp_name = tmp_file.name
+                    tmp_file.write('\n'.join(suspended) + '\n')
+                os.replace(tmp_name, reload_path)
+            except Exception:
+                if tmp_name and os.path.exists(tmp_name):
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                raise
+        elif reload_path.exists():
+            reload_path.unlink()
+        return {'ok': True, 'suspended': suspended}
 
 
 @android_app.api_route('/update/apply', methods=['GET', 'POST'])

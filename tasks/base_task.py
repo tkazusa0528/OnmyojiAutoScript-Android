@@ -547,7 +547,7 @@ class BaseTask(GlobalGameAssets, CostumeBase):
             if not self.interval_timer[click.name].reached():
                 return False
 
-        burst_count = max(1, int(getattr(click, 'burst_count', 1)))
+        burst_count = min(5, max(1, int(getattr(click, 'burst_count', 1))))
         burst_interval = getattr(click, 'burst_interval', (0.1, 0.2))
         if burst_count > 1:
             logger.info(
@@ -562,7 +562,12 @@ class BaseTask(GlobalGameAssets, CostumeBase):
             if isinstance(click, RuleLongClick):
                 self.device.long_click(x=x, y=y, duration=click.duration / 1000, control_name=click.name)
             elif isinstance(click, RuleClick) or isinstance(click, RuleImage) or isinstance(click, RuleOcr):
-                self.device.click(x=x, y=y, control_name=click.name)
+                self.device.click(
+                    x=x,
+                    y=y,
+                    control_check=(click_index == 0),
+                    control_name=click.name,
+                )
 
         # 执行后，如果有限制时间，则重置限制时间
         if interval:

@@ -352,12 +352,13 @@ class Oasaos:
                             self.oasaos_capture_transport = 'shared_memory'
                             logger.warning(f'Oasaos 重连取帧成功，忽略一次瞬时无帧: {e}')
                             return image
-                        except (OasaosNoFrame, OasaosFrameError, OSError, ValueError) as retry_error:
+                        except OasaosNoFrame as retry_error:
+                            logger.warning(f'Oasaos 共享内存重连后仍无帧（游戏未运行）: {retry_error}')
+                            raise GameNotRunningError(f'Oasaos bridge: {retry_error}')
+                        except (OasaosFrameError, OSError, ValueError) as retry_error:
                             self._oasaos_frame_retry_at = (
                                 time.monotonic() + OASAOS_FRAME_RETRY_SECONDS)
-                            logger.warning(f'Oasaos 共享内存重连后仍无帧，回退 TCP: {retry_error}')
-                            if isinstance(retry_error, OasaosNoFrame):
-                                raise GameNotRunningError(f'Oasaos bridge: {retry_error}')
+                            logger.warning(f'Oasaos 共享内存重连后通道异常，回退 TCP: {retry_error}')
                     else:
                         self._oasaos_frame_retry_at = (
                             time.monotonic() + OASAOS_FRAME_RETRY_SECONDS)

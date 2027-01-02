@@ -9,6 +9,7 @@ from module.exception import GameStuckError
 from module.logger import logger
 from tasks.Component.GeneralBattle.assets import GeneralBattleAssets
 from tasks.Chess.assets import ChessAssets
+from tasks.GameUi.assets import GameUiAssets
 from tasks.GlobalGame.assets import GlobalGameAssets
 
 
@@ -17,6 +18,7 @@ class ChessBattleNavigationMixin:
 
     CHESS_EXIT_TIMEOUT = 60.0
     CHESS_EXIT_SCREENSHOT_INTERVAL = 0.35
+    CHESS_RESULT_NO_ELEMENT_LIMIT = 5
 
     def select_chess_sixrealms_if_visible(self) -> bool:
         """完成开局必选场地；选定同一项后最多点击两次，等待页面消失。"""
@@ -53,6 +55,33 @@ class ChessBattleNavigationMixin:
         self.click(ChessAssets.I_BACK_RED, interval=0.8)
         return True
 
+    def _is_non_chess_global_page(self) -> bool:
+        """检测当前是否已处于非棋局全局页面，避免在错误页面盲点或随机点击。"""
+        return any(
+            self.appear(marker)
+            for marker in (
+                getattr(self, 'I_CHECK_MAIN', GameUiAssets.I_CHECK_MAIN),
+                getattr(self, 'I_CHECK_TOWN', GameUiAssets.I_CHECK_TOWN),
+                getattr(self, 'I_CHECK_ENTERTAINMENT', GameUiAssets.I_CHECK_ENTERTAINMENT),
+                getattr(self, 'I_CHECK_EXPLORATION', GameUiAssets.I_CHECK_EXPLORATION),
+            )
+        )
+
+    def _has_chess_specific_marker(self) -> bool:
+        """检测当前是否命中百鬼棋局专属界面标志（不含通用 I_UI_REWARD）。"""
+        return any(
+            self.appear(marker)
+            for marker in (
+                self.I_CHECK_CHESS,
+                self.I_CHESS_EXIT_TO_LOBBY,
+                self.I_CHESS_EXIT_TO_LOBBY_2,
+                ChessAssets.I_SHARE,
+                ChessAssets.I_RESTART_AGAIN,
+                self.I_CHECK_CHESS_RANK,
+                self.I_CHESS_RANK_GOTO_LOBBY,
+            )
+        )
+
     def _advance_chess_result_stage(self) -> bool:
         """优先处理奖励和分享阶段，避免背景被识别成大厅。"""
         if self.appear(GlobalGameAssets.I_UI_REWARD):
@@ -63,6 +92,9 @@ class ChessBattleNavigationMixin:
         if self.appear(ChessAssets.I_SHARE):
             self._chess_share_advancing = True
         elif getattr(self, '_chess_share_advancing', False):
+            if self._is_non_chess_global_page():
+                self._chess_share_advancing = False
+                return False
             if any(self.appear(marker) for marker in (
                 ChessAssets.I_RESTART_AGAIN,
                 self.I_CHECK_CHESS_RANK,
@@ -108,6 +140,7 @@ class ChessBattleNavigationMixin:
         share_seen = False
         exit_clicked = False
         safe_clicks = 0
+        no_chess_frames = 0
         rank_recovery_started = False
         next_rank_safe_click_at = 0.0
         fallback_exit_at = time.monotonic() + 1.5
@@ -116,9 +149,15 @@ class ChessBattleNavigationMixin:
             self.device.stuck_record_clear()
             self.screenshot()
 
+            if self._is_non_chess_global_page() and not self._has_chess_specific_marker():
+                logger.warning('Global Chess result flow: non-chess global page detected; aborting')
+                return False
+
             if self._advance_chess_result_stage():
                 exit_clicked = True
-                share_seen = True
+                if getattr(self, '_chess_share_advancing', False):
+                    share_seen = True
+                no_chess_frames = 0
                 time.sleep(self.CHESS_EXIT_SCREENSHOT_INTERVAL)
                 continue
 
@@ -130,6 +169,7 @@ class ChessBattleNavigationMixin:
             rank_button = self.appear(self.I_CHESS_RANK_GOTO_LOBBY)
             if rank_page or rank_button:
                 rank_recovery_started = True
+                no_chess_frames = 0
                 if rank_button:
                     self.appear_then_click(
                         self.I_CHESS_RANK_GOTO_LOBBY,
@@ -148,11 +188,13 @@ class ChessBattleNavigationMixin:
                 continue
 
             if self._close_unknown_chess_result_page():
+                no_chess_frames = 0
                 time.sleep(self.CHESS_EXIT_SCREENSHOT_INTERVAL)
                 continue
 
             if not exit_clicked:
                 if self.appear(self.I_CHESS_EXIT_TO_LOBBY):
+                    no_chess_frames = 0
                     self.appear_then_click(
                         self.I_CHESS_EXIT_TO_LOBBY,
                         interval=1.5,
@@ -161,6 +203,7 @@ class ChessBattleNavigationMixin:
                     time.sleep(self.CHESS_EXIT_SCREENSHOT_INTERVAL)
                     continue
                 if self.appear(self.I_CHESS_EXIT_TO_LOBBY_2):
+                    no_chess_frames = 0
                     self.appear_then_click(
                         self.I_CHESS_EXIT_TO_LOBBY_2,
                         interval=1.5,
@@ -169,9 +212,17 @@ class ChessBattleNavigationMixin:
                     time.sleep(self.CHESS_EXIT_SCREENSHOT_INTERVAL)
                     continue
                 if self.appear(ChessAssets.I_SHARE):
+                    no_chess_frames = 0
                     exit_clicked = True
                     share_seen = True
                     continue
+                no_chess_frames += 1
+                if self._is_non_chess_global_page() or no_chess_frames >= self.CHESS_RESULT_NO_ELEMENT_LIMIT:
+                    logger.warning(
+                        'Global Chess result flow: escaping before fallback click '
+                        f'(no_chess_frames={no_chess_frames})'
+                    )
+                    return False
                 if time.monotonic() >= fallback_exit_at:
                     logger.warning(
                         'Global Chess result flow: return image missed; '
@@ -185,9 +236,17 @@ class ChessBattleNavigationMixin:
                 continue
 
             if not share_seen and self.appear(ChessAssets.I_SHARE):
+                no_chess_frames = 0
                 share_seen = True
 
             if not share_seen:
+                no_chess_frames += 1
+                if self._is_non_chess_global_page() or no_chess_frames >= self.CHESS_RESULT_NO_ELEMENT_LIMIT:
+                    logger.warning(
+                        'Global Chess result flow: escaping while waiting for share '
+                        f'(no_chess_frames={no_chess_frames})'
+                    )
+                    return False
                 time.sleep(self.CHESS_EXIT_SCREENSHOT_INTERVAL)
                 continue
 
@@ -197,6 +256,14 @@ class ChessBattleNavigationMixin:
                     f'safe_clicks={safe_clicks}'
                 )
                 return True
+
+            no_chess_frames += 1
+            if self._is_non_chess_global_page() or no_chess_frames >= self.CHESS_RESULT_NO_ELEMENT_LIMIT:
+                logger.warning(
+                    'Global Chess result flow: escaping before safe random click '
+                    f'(no_chess_frames={no_chess_frames})'
+                )
+                return False
 
             safe_clicks += 1
             from tasks.GameUi.default_pages import random_click

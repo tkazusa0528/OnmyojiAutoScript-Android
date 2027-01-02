@@ -168,10 +168,6 @@ page_act = Page(
         ActivityShikigamiAssets.I_CHECK_ACT_MAIN,
         all_of(
             not_(ActivityShikigamiAssets.I_CHECK_CLIMB_PASS),
-            GlobalGameAssets.I_UI_REWARD,
-        ),
-        all_of(
-            not_(ActivityShikigamiAssets.I_CHECK_CLIMB_PASS),
             ActivityShikigamiAssets.I_ACTIVITY_SIGNIN_CLOSE,
         ),
     ),
@@ -188,7 +184,7 @@ page_act.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key='activity->ma
 page_main.connect(page_act, ActivityShikigamiAssets.I_MAIN_GOTO_ACT, key='main->activity')
 
 # 探索玩法页面；活动主页进出探索的连边由 ExplorationAct.setup_exploration_pages() 声明。
-page_exploration = Page(ActivityShikigamiAssets.I_EXP_CHECK_EXPLORATION)
+page_act_exploration = Page(ActivityShikigamiAssets.I_EXP_CHECK_EXPLORATION)
 
 # 爬塔页面定义；活动主页到各爬塔页面及返回边统一由 normal.setup_climb_pages() 声明。
 # page_climb_home 为旧版爬塔主页中转页，当前活动主页可直达门票页，保留定义兼容旧素材。

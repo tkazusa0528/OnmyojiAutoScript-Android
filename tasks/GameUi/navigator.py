@@ -23,7 +23,7 @@ from module.base.timer import Timer
 from module.exception import GamePageUnknownError, GameNotRunningError
 from module.logger import logger
 from tasks.ActivityShikigami.assets import ActivityShikigamiAssets
-from tasks.GameUi.action import ActionSequence, ConditionalAction
+from tasks.GameUi.action import ActionSequence, ConditionalAction, conditional_action
 from tasks.GameUi.assets import GameUiAssets
 from tasks.GameUi.chess_battle import ChessBattleNavigationMixin
 from tasks.GameUi.common import infer_tasks_category_from_parts, infer_tasks_category_from_path
@@ -54,6 +54,7 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         SixRealmsAssets.I_EXIT_SIXREALMS,
         GlobalGameAssets.I_UI_BACK_BLUE,
         KekkaiUtilizeAssets.I_PLANT_TREE_CLOSE,
+        conditional_action(GlobalGameAssets.I_UI_REWARD, GlobalGameAssets.C_UI_REWARD),
     ]
 
     def __init__(self, config, device):
@@ -376,7 +377,31 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
 
         self.navigator.last_enter_success_page_key = page.key
 
-    def _run_enter_success_hooks_if_needed(self, page: Page) -> None:
+    def _run_enter_success_hooks(self, hooks: list, *, interval: float = 0.6) -> bool:
+        """按顺序执行进入成功 hook；仅当可调用 hook 显式返回 False 时判定失败。
+
+        兼容返回 None 视为正常；RuleImage/ConditionalAction 等可选清理动作未命中
+        属于常态，不视为进入失败。
+        """
+
+        all_succeeded = True
+        for index, hook in enumerate(hooks):
+            skip_first = index == 0
+            if callable(hook) and not isinstance(
+                hook,
+                (RuleImage, RuleGif, RuleOcr, RuleList, RuleClick, RuleFrame, ConditionalAction, ActionSequence),
+            ):
+                self.maybe_screenshot(skip_first)
+                result = self._invoke_callable(hook)
+                if result is False:
+                    all_succeeded = False
+                elif result is not None and not isinstance(result, bool):
+                    self._execute_action(result, interval=interval, skip_first_screenshot=False)
+            else:
+                self._execute_action(hook, interval=interval, skip_first_screenshot=skip_first)
+        return all_succeeded
+
+    def _run_enter_success_hooks_if_needed(self, page: Page) -> bool:
         """仅在页面变化时触发进入成功 hook。
 
         Args:
@@ -384,9 +409,11 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         """
 
         if self.navigator.last_enter_success_page_key == page.key:
-            return
-        self._run_hooks(page.on_enter_success)
+            return True
+        if not self._run_enter_success_hooks(page.on_enter_success):
+            return False
         self._mark_page_entered(page)
+        return True
 
     def _allowed_pages_for_navigation(self, destination: Page, current: Page | None) -> dict[str, Page]:
         """构建本轮导航允许访问的页面集合。
@@ -537,8 +564,15 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         if self._wait_for_destination(destination):
             self._run_hooks(source.on_leave_success)
             self._run_hooks(transition.on_leave_success)
-            self._run_hooks(destination.on_enter_success)
-            self._run_hooks(transition.on_enter_success)
+            dest_ok = self._run_enter_success_hooks(destination.on_enter_success)
+            trans_ok = self._run_enter_success_hooks(transition.on_enter_success)
+            if not (dest_ok and trans_ok):
+                logger.warning(f"Enter success hook returned False for {destination}: {transition.key}")
+                self.navigator.current_page = self._detect_current_page_with_fallback(
+                    skip_first_screenshot=False,
+                    categories=self._navigation_detect_categories(destination),
+                )
+                return False
             self._mark_page_entered(destination)
             logger.info(f"Page arrived {destination}")
             return True
@@ -745,7 +779,13 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
         """
 
         self.navigator.current_page = destination
-        self._run_enter_success_hooks_if_needed(destination)
+        if not self._run_enter_success_hooks_if_needed(destination):
+            logger.warning(f"Enter success hook returned False during arrival: {destination}")
+            self.navigator.current_page = self._detect_current_page_with_fallback(
+                skip_first_screenshot=False,
+                categories=self._navigation_detect_categories(destination),
+            )
+            return False
         if confirm_wait > 0:
             Timer(confirm_wait, count=int(confirm_wait // 0.5)).start().wait()
         logger.attr(f'{time.time() - start_time:.1f}s', f"Page arrived {destination}")
@@ -806,14 +846,38 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
                 continue
 
             if current.key != last_detected_page_key:
-                self._run_enter_success_hooks_if_needed(current)
+                if not self._run_enter_success_hooks_if_needed(current):
+                    logger.warning(f"Enter success hook returned False on detected page: {current}")
+                    self.navigator.current_page = self._detect_current_page_with_fallback(
+                        skip_first_screenshot=False,
+                        categories=self._navigation_detect_categories(destination),
+                    )
+                    if progress_timer.reached():
+                        self._log_navigation_timeout(
+                            destination,
+                            last_path_signature=last_progress_signature,
+                            repeated_failure_transition_key=repeated_failure_transition_key,
+                            repeated_failure_count=repeated_failure_count,
+                            last_repeated_failure_close_result=last_repeated_failure_close_result,
+                        )
+                    continue
                 progress_timer.reset()
                 last_detected_page_key = current.key
                 reset_repeated_transition_failures()
 
             if current == destination or any(current.key == page.key for page in accepted_pages):
                 # current 来自 _refresh_current_page，其返回已是两帧稳定确认的结果，无需再次 confirm。
-                return self._finalize_arrival(current, confirm_wait, start_time)
+                if self._finalize_arrival(current, confirm_wait, start_time):
+                    return True
+                if progress_timer.reached():
+                    self._log_navigation_timeout(
+                        destination,
+                        last_path_signature=last_progress_signature,
+                        repeated_failure_transition_key=repeated_failure_transition_key,
+                        repeated_failure_count=repeated_failure_count,
+                        last_repeated_failure_close_result=last_repeated_failure_close_result,
+                    )
+                continue
 
             path = self._build_path(current, destination)
             if not path:
@@ -843,6 +907,14 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
             for transition in path:
                 if not self._execute_transition(transition):
                     advanced = False
+                    current_after_failure = self.navigator.current_page
+                    if current_after_failure is not None and (
+                        current_after_failure == destination
+                        or any(current_after_failure.key == page.key for page in accepted_pages)
+                        or current_after_failure != transition.source
+                    ):
+                        reset_repeated_transition_failures()
+                        break
                     if repeated_failure_transition_key == transition.key:
                         repeated_failure_count += 1
                     else:
@@ -863,7 +935,8 @@ class GameUi(ChessBattleNavigationMixin, BaseTask, GameUiAssets):
 
             if advanced and self.navigator.current_page == destination:
                 # _execute_transition 的到达等待已对目标页完成两帧确认，直接收尾返回，避免回环重复确认。
-                return self._finalize_arrival(destination, confirm_wait, start_time)
+                if self._finalize_arrival(destination, confirm_wait, start_time):
+                    return True
             if progress_timer.reached():
                 self._log_navigation_timeout(
                     destination,

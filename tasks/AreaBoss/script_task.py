@@ -1,12 +1,13 @@
 # This Python file uses the following encoding: utf-8
 # @author runhey
 # github https://github.com/runhey
-import time
+from time import sleep
 
 import random
 import re
 from datetime import datetime, time
 from module.atom.click import RuleClick
+from module.base.timer import Timer
 from tasks.Component.GeneralBattle.general_battle import ExitMatcher, GeneralBattle
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_area_boss, page_shikigami_records, page_main
@@ -52,12 +53,7 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
             if self.fight_reward_boss():  # 挑战成功则加一
                 boss_fought += 1
 
-        self.open_filter()
-        # 切换到对应集合(热门/收藏)
-        if con.use_collect:
-            self.switch_to_collect()
-        else:
-            self.switch_to_famous()
+        self._ensure_filter_category(con.use_collect)
 
         if con.boss_number - boss_fought == 3:
             self.boss_fight(self.I_BATTLE_1)
@@ -68,7 +64,8 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
             self.boss_fight(self.I_BATTLE_2)
         elif con.boss_number - boss_fought == 1:
             self.boss_fight(self.I_BATTLE_1)
-        # 退出
+        # 退出前关闭残留的筛选面板，避免返回键被面板吞掉
+        self.close_filter()
         self.goto_page(page_main)
         self.set_next_run(task='AreaBoss', success=True, finish=False)
 
@@ -135,8 +132,8 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         @rtype:
         """
         reward_floor = self.config.area_boss.boss.reward_floor
-        if fileter_open and not self.appear(self.I_AB_FILTER_OPENED):
-            self.open_filter()
+        if fileter_open:
+            self._ensure_filter_category(self.config.area_boss.boss.use_collect)
         # 如果打不开鬼王详情界面,直接退出
         if not self.open_boss_detail(battle, 3):
             return False
@@ -383,6 +380,9 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         try_num = 3 if try_num <= 0 else try_num
 
         while try_num > 0:
+            self.screenshot()
+            if self.appear(self.I_AB_CLOSE_RED):
+                return True
             self.click(battle, interval=3)
             if self.wait_until_appear(self.I_AB_CLOSE_RED, wait_time=3):
                 break
@@ -404,6 +404,47 @@ class ScriptTask(GeneralBattle, GameUi, SwitchSoul, AreaBossAssets):
         """打开筛选界面"""
         logger.info("openFilter")
         self.ui_click(self.I_FILTER, self.I_AB_FILTER_OPENED, interval=3)
+
+    def _ensure_filter_category(self, use_collect: bool) -> None:
+        """确保筛选面板已打开且位于目标分类（收藏/热门）。"""
+        self.screenshot()
+        if not self.appear(self.I_AB_FILTER_OPENED):
+            self.open_filter()
+        if use_collect:
+            self.switch_to_collect()
+        else:
+            self.switch_to_famous()
+
+    def close_filter(self) -> bool:
+        """离开地域鬼王前关闭残留的详情页或筛选面板，防止返回键被吃掉。"""
+        blank_click = RuleClick(
+            roi_front=(40, 620, 100, 70),
+            roi_back=(40, 620, 100, 70),
+            name="ab_close_filter_blank",
+        )
+        timer = Timer(6).start()
+        for _ in range(6):
+            if timer.reached():
+                break
+            self.screenshot()
+            has_detail = self.appear(self.I_AB_CLOSE_RED)
+            has_filter = self.appear(self.I_AB_FILTER_OPENED)
+            if not has_detail and not has_filter:
+                return True
+            if has_detail:
+                self.appear_then_click(self.I_AB_CLOSE_RED, interval=1)
+                sleep(0.5)
+                continue
+            if self.appear_then_click(self.I_FILTER, interval=1):
+                sleep(0.5)
+                continue
+            self.click(blank_click, interval=1)
+            sleep(0.5)
+        self.screenshot()
+        return not (
+            self.appear(self.I_AB_CLOSE_RED)
+            or self.appear(self.I_AB_FILTER_OPENED)
+        )
 
     def _switch_filter_category(
         self,

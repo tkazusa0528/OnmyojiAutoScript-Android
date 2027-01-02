@@ -226,37 +226,79 @@ page_relax = Page(
 )
 page_relax.connect(page_main, GameUiAssets.I_BACK_BROWN, key="page_relax->page_main")
 
+_COURTYARD_SCROLL_OPEN_MARKERS = (
+    RestartAssets.I_LOGIN_SCROOLL_OPEN,
+    RestartAssets.I_LOGIN_SCROOLL_OPEN_DECADE,
+    GameUiAssets.I_MAIN_GOTO_SHIKIGAMI_RECORDS,
+    GameUiAssets.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL,
+    GameUiAssets.I_MAIN_GOTO_MALL,
+    GameUiAssets.I_MAIN_GOTO_TEAM,
+)
+
+_COURTYARD_SCROLL_CLOSE_MARKERS = (
+    GameUiAssets.I_MAIN_SCROLL_CLOSE,
+    RestartAssets.I_LOGIN_SCROOLL_CLOSE,
+    RestartAssets.I_LOGIN_SCROOLL_CLOSE_DECADE,
+)
+
+
+def courtyard_scroll_entry(*entry_assets):
+    """点击庭院底栏卷轴内的子页入口，按卷轴实际状态安全展开，避免盲点误收起。"""
+
+    def _enter_courtyard_scroll_page(task) -> bool:
+        for asset in entry_assets:
+            if task.appear_then_click(asset, interval=0.8):
+                task._courtyard_scroll_waiting_confirmation = False
+                return True
+
+        if any(task.appear(marker) for marker in _COURTYARD_SCROLL_OPEN_MARKERS):
+            task._courtyard_scroll_waiting_confirmation = False
+            return False
+
+        for close_marker in _COURTYARD_SCROLL_CLOSE_MARKERS:
+            if task.appear_then_click(close_marker, interval=1.0):
+                task._courtyard_scroll_waiting_confirmation = False
+                return False
+
+        if task.appear(GameUiAssets.I_CHECK_MAIN):
+            if not getattr(task, '_courtyard_scroll_waiting_confirmation', False):
+                if task.click(RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA, interval=1.0):
+                    task._courtyard_scroll_waiting_confirmation = True
+        return False
+
+    names = ",".join(getattr(asset, "name", repr(asset)) for asset in entry_assets)
+    _enter_courtyard_scroll_page.__name__ = f"courtyard_scroll_entry({names})"
+    return _enter_courtyard_scroll_page
+
+
 # 庭院区域页面。
 page_shikigami_records = Page(GameUiAssets.I_CHECK_RECORDS, category="global")
-page_shikigami_records.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                                  action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_shikigami_records.add_enter_success_hooks(GlobalGameAssets.I_UI_CANCEL, GlobalGameAssets.I_UI_CANCEL_SAMLL)
 page_shikigami_records.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_shikigami_records->page_main")
 page_shikigami_records.connect(page_lineup_helper, GameUiAssets.I_SHIKIGAMI_RECORDS_GOTO_LINEUP_HELPER,
                                key="page_shikigami_records->page_lineup_helper")
-page_main.connect(page_shikigami_records, GameUiAssets.I_MAIN_GOTO_SHIKIGAMI_RECORDS, key="page_main->page_shikigami_records")
+main_to_shikigami_records = courtyard_scroll_entry(
+    GameUiAssets.I_MAIN_GOTO_SHIKIGAMI_RECORDS,
+    GameUiAssets.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL,
+)
+page_main.connect(page_shikigami_records, main_to_shikigami_records, key="page_main->page_shikigami_records")
 
 page_onmyodo = Page(GameUiAssets.I_CHECK_ONMYODO, category="global")
-page_onmyodo.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                        action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_onmyodo.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_onmyodo->page_main")
-page_main.connect(page_onmyodo, GameUiAssets.I_MAIN_GOTO_ONMYODO, key="page_main->page_onmyodo")
+page_main.connect(page_onmyodo, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_ONMYODO), key="page_main->page_onmyodo")
 
 page_friends = Page(GameUiAssets.I_CHECK_FRIENDS, category="global")
-page_friends.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                        action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_friends.connect(page_main, GlobalGameAssets.I_UI_BACK_RED, key="page_friends->page_main")
 page_friends.add_leave_failure_hooks(GlobalGameAssets.I_UI_BACK_RED)
-page_main.connect(page_friends, GameUiAssets.I_MAIN_GOTO_FRIENDS, key="page_main->page_friends")
+page_main.connect(page_friends, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_FRIENDS), key="page_main->page_friends")
 
 page_daily = Page(GameUiAssets.I_CHECK_DAILY, category="global")
 page_daily.add_enter_failure_hooks(
-    conditional_action(condition=GameUiAssets.I_CHECK_MAIN, action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA),
     conditional_action(condition=lambda task: not task.appear(GameUiAssets.I_CHECK_MAIN),
                        action=lambda task: task.ui_click(click=random_click(ltrb=(False, False, False, True)),
                                                          stop=GlobalGameAssets.I_UI_BACK_YELLOW)))
 page_daily.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_daily->page_main")
-page_main.connect(page_daily, GameUiAssets.I_MAIN_GOTO_DAILY, key="page_main->page_daily")
+page_main.connect(page_daily, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_DAILY), key="page_main->page_daily")
 
 page_courtyard_affairs = Page(DailyTriflesAssets.I_CHECK_COURTYARD_AFFAIRS, category="global")
 page_main.connect(page_courtyard_affairs, DailyTriflesAssets.I_ENTER_COURTYARD_AFFAIRS, key="page_main->page_courtyard_affairs")
@@ -265,48 +307,36 @@ page_courtyard_affairs.add_leave_failure_hooks(DailyTriflesAssets.I_CANCEL_LARGE
                                                ActivityShikigamiAssets.I_SKIP_BUTTON, GlobalGameAssets.I_UI_BACK_YELLOW)
 
 page_mall = Page(GameUiAssets.I_CHECK_MALL, category="global")
-page_mall.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                     action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_mall.add_enter_success_hooks(GameUiAssets.I_AD_CLOSE_RED, GlobalGameAssets.I_UI_BACK_RED, GlobalGameAssets.I_UI_CANCEL_SAMLL)
 page_mall.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_mall->page_main")
 
 page_mall_recommend = Page(GameUiAssets.I_CHECK_MALL_RECOMMEND, category="global")
 page_mall_recommend.add_enter_success_hooks(GameUiAssets.I_AD_CLOSE_RED, GlobalGameAssets.I_UI_BACK_RED,
                                             GlobalGameAssets.I_UI_CANCEL_SAMLL)
-page_mall_recommend.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                               action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_mall_recommend.connect(page_mall, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_mall_recommend->page_mall")
-page_main.connect(page_mall_recommend, GameUiAssets.I_MAIN_GOTO_MALL, key="page_main->page_mall_recommend")
+page_main.connect(page_mall_recommend, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_MALL), key="page_main->page_mall_recommend")
 
 page_guild = Page(GameUiAssets.I_CHECK_GUILD, category="global")
 page_guild.add_enter_success_hooks(KekkaiUtilizeAssets.I_PLANT_TREE_CLOSE)
-page_guild.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                      action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_guild.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_guild->page_main")
-page_main.connect(page_guild, GameUiAssets.I_MAIN_GOTO_GUILD, key="page_main->page_guild")
+page_main.connect(page_guild, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_GUILD), key="page_main->page_guild")
 
 page_shirin = Page(GameUiAssets.I_CHECK_SHRIN, category="global")
 page_guild.connect(page_shirin, GameUiAssets.I_GUILD_TO_SHRIN, key="page_guild->page_shirin")
 page_shirin.connect(page_guild, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_shirin->page_guild")
 
 page_team = Page(GameUiAssets.I_CHECK_TEAM, category="global")
-page_team.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                     action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_team.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_team->page_main")
-page_main.connect(page_team, GameUiAssets.I_MAIN_GOTO_TEAM, key="page_main->page_team")
+page_main.connect(page_team, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_TEAM), key="page_main->page_team")
 
 page_collection = Page(GameUiAssets.I_CHECK_COLLECTION, category="global")
 page_collection.add_enter_success_hooks(GlobalGameAssets.I_UI_CANCEL_SAMLL)
-page_collection.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                           action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_collection.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_collection->page_main")
-page_main.connect(page_collection, GameUiAssets.I_MAIN_GOTO_COLLECTION, key="page_main->page_collection")
+page_main.connect(page_collection, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_COLLECTION), key="page_main->page_collection")
 
 page_travel = Page(GameUiAssets.I_CHECK_TRAVEL, category="global")
-page_travel.add_enter_failure_hooks(conditional_action(condition=GameUiAssets.I_CHECK_MAIN,
-                                                       action=RestartAssets.C_LOGIN_SCROLL_CLOSE_AREA))
 page_travel.connect(page_main, GlobalGameAssets.I_UI_BACK_YELLOW, key="page_travel->page_main")
-page_main.connect(page_travel, GameUiAssets.I_MAIN_GOTO_TRAVEL, key="page_main->page_travel")
+page_main.connect(page_travel, courtyard_scroll_entry(GameUiAssets.I_MAIN_GOTO_TRAVEL), key="page_main->page_travel")
 
 page_pet = Page(any_of(PetsAssets.I_PET_CLAW, PetsAssets.I_PET_FEAST), category="global")
 page_pet.connect(page_main, GlobalGameAssets.I_UI_BACK_CIRCLE, key="page_pet->page_main")
@@ -375,7 +405,6 @@ page_chess_result = Page(
         ChessAssets.I_SHARE,
         GameUiAssets.I_CHECK_CHESS_RANK,
         GameUiAssets.I_CHESS_RANK_GOTO_LOBBY,
-        all_of(GlobalGameAssets.I_UI_REWARD, not_(GameUiAssets.I_CHECK_FRIENDS)),
     ),
     category="global",
     priority=96,
@@ -596,6 +625,8 @@ def handle_battle_reward_page(task) -> bool:
         return True
     if task.appear_then_click(GeneralBattleAssets.I_OVER_GHOST, interval=0.8):
         return True
+    if task.appear(GlobalGameAssets.I_UI_REWARD):
+        return task.click(GlobalGameAssets.C_UI_REWARD, interval=0.8)
     return task.click(reward_random_click(), interval=0.8)
 
 page_reward.add_enter_success_hooks(handle_battle_reward_page)

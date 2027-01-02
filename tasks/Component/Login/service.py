@@ -3,7 +3,12 @@
 # github https://github.com/runhey
 from module.atom.ocr import RuleOcr
 from module.base.timer import Timer
-from module.exception import RequestHumanTakeover, GameTooManyClickError, GameStuckError
+from module.exception import (
+    RequestHumanTakeover,
+    GameTooManyClickError,
+    GameStuckError,
+    GameNotRunningError,
+)
 from module.logger import logger
 from tasks.GameUi.assets import GameUiAssets
 from tasks.GameUi.chess_battle import ChessBattleNavigationMixin
@@ -95,6 +100,7 @@ class LoginService(
         login_success = False
         enter_game_fallback_used = False
         popup_handled = 0
+        not_running_streak = 0
 
         def handle_desktop_login_popup() -> bool:
             """登录期间处理 MPay 弹窗，返回是否刚关闭了弹窗。
@@ -117,6 +123,9 @@ class LoginService(
             return True
 
         while 1:
+            # 点击操作会触发 stuck_record_clear()，每轮确保 LOGIN_CHECK 仍在，避免 300s 宽限被压成 60s
+            if 'LOGIN_CHECK' not in self.device.detect_record:
+                self.device.stuck_record_add('LOGIN_CHECK')
             # MPay 可能在启动后、重登时或登录中途反复出现，每轮都要处理
             if handle_desktop_login_popup():
                 continue
@@ -265,11 +274,18 @@ class LoginService(
                     elif self.ocr_appear_click(O_NETEASE_LOGIN_BTN, interval=2):
                         logger.info('Click NetEase account login button (OCR)')
                     continue
+                if not self.device.app_is_running():
+                    not_running_streak += 1
+                    if not_running_streak >= 3:
+                        raise GameNotRunningError('Game not running during login animation')
+                    continue
+                not_running_streak = 0
                 self.click(self.C_LOGIN_ANIMATION_CENTER, interval=5)  # 点击上方空白区触发跳过显示，避免误触庭院中央装饰
 
             if self.ocr_appear_click(self.O_LOGIN_ENTER_GAME, interval=3) or self.ocr_appear_click(self.O_LOGIN_ENTER_GAME_OLD, interval=3):
                 skip_login_animation = False  # 进入登录页面后不再处理登录动画逻辑
-                self.wait_until_appear(self.I_LOGIN_SPECIFIC_SERVE, True, wait_time=5)
+                if self.character:
+                    self.wait_until_appear(self.I_LOGIN_SPECIFIC_SERVE, True, wait_time=5)
                 continue
             # OCR 未识别到进入游戏且确认仍在登录页时，每次登录仅备用点击一次。
             # 不带 interval 复核，避免把 OCR 的冷却期误当作识别失败。
@@ -283,7 +299,8 @@ class LoginService(
                     enter_game_fallback_used = True
                     skip_login_animation = False
                     logger.info('Enter game OCR unavailable; clicked login fallback area')
-                    self.wait_until_appear(self.I_LOGIN_SPECIFIC_SERVE, True, wait_time=5)
+                    if self.character:
+                        self.wait_until_appear(self.I_LOGIN_SPECIFIC_SERVE, True, wait_time=5)
                     continue
             if any(self.appear(scroll) for scroll in (
                 self.I_LOGIN_SCROOLL_CLOSE,
@@ -303,20 +320,34 @@ class LoginService(
 
     def app_handle_login(self, preserve_battle: bool = False) -> bool:
         self.battle_resume_prompt = False
-        self.device.stuck_record_clear()
-        self.device.click_record_clear()
-        try:
-            self._app_handle_login(preserve_battle=preserve_battle)
-            # 桌面：登录成功后标记登录态，app_is_running 才会判定为已在游戏中
-            if self.device.is_desktop:
-                self.device.desktop_mark_logged_in()
-            return True
-        except (GameTooManyClickError, GameStuckError) as e:
-            logger.warning(e)
-            if preserve_battle:
-                raise RequestHumanTakeover('福利寮重登中断，请核对战斗状态') from e
-            self.device.app_stop()
-            self.device.app_start()
+        max_attempts = 1 if (self.device.is_desktop or preserve_battle) else 2
+        for attempt in range(1, max_attempts + 1):
+            self.device.stuck_record_clear()
+            self.device.click_record_clear()
+            try:
+                self._app_handle_login(preserve_battle=preserve_battle)
+                # 桌面：登录成功后标记登录态，app_is_running 才会判定为已在游戏中
+                if self.device.is_desktop:
+                    self.device.desktop_mark_logged_in()
+                return True
+            except (GameTooManyClickError, GameStuckError) as e:
+                logger.warning(e)
+                if preserve_battle:
+                    raise RequestHumanTakeover('福利寮重登中断，请核对战斗状态') from e
+                if attempt < max_attempts:
+                    logger.info(
+                        f'Login attempt {attempt}/{max_attempts} failed, restarting app and retrying'
+                    )
+                    self.device.app_stop()
+                    self.device.app_start()
+                    wait_ready = getattr(self.device, 'wait_app_start_ready', None)
+                    if callable(wait_ready) and not wait_ready():
+                        logger.warning(
+                            f'Login attempt {attempt}/{max_attempts} restart did not become ready before timeout'
+                        )
+                    self.interval_timer.clear()
+                    continue
+                break
 
         logger.critical('Login failed')
         logger.critical('Onmyoji server may be under maintenance, or you may lost network connection')

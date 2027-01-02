@@ -8,6 +8,8 @@ import re
 import cv2
 import time
 import os
+import sys
+import traceback
 import inflection
 import json
 import random
@@ -78,6 +80,13 @@ class Script:
         self._continuous_task_interval_range: tuple[int, int] | None = None
         # 运行loop的线程
         self.loop_thread: Thread = None
+        # 主循环卡死看门狗状态（仅在 loop 启动后启用）
+        self._watchdog_interval: float = 180.0
+        self._watchdog_poll_seconds: float = 15.0
+        self._watchdog_heartbeat_at: float = time.monotonic()
+        self._watchdog_sleeping: bool = False
+        self._watchdog_stop_event = threading.Event()
+        self._watchdog_thread: Thread | None = None
         # Android 适配层可用环境变量切档；脚本设置里的低配模式优先级更高
         _ocr_model_size = os.environ.get('OAS_OCR_MODEL_SIZE', 'medium')
         if bool(self.config.script.device.low_spec_mode):
@@ -157,7 +166,10 @@ class Script:
                         start = index
                 lines = lines[start - 2:]
                 lines = handle_sensitive_logs(lines)
+            task_command = getattr(getattr(self.config, 'task', None), 'command', None)
             with open(f'{folder}/log.txt', 'w', encoding='utf-8') as f:
+                if task_command:
+                    f.write(f'Scheduler: Start task `{task_command}`\n')
                 f.writelines(lines)
 
     def init_server(self, port: int) -> int:
@@ -310,6 +322,65 @@ class Script:
             result[key] = item
         return json.dumps(result)
 
+    def _touch_watchdog_heartbeat(self) -> None:
+        self._watchdog_heartbeat_at = time.monotonic()
+
+    def _get_watchdog_last_activity(self) -> float:
+        last_activity = self._watchdog_heartbeat_at
+        device = self.__dict__.get('device')
+        if device is not None:
+            last_shot = getattr(device, 'last_screenshot_monotonic', 0.0)
+            if isinstance(last_shot, (int, float)) and last_shot > last_activity:
+                last_activity = float(last_shot)
+        return last_activity
+
+    def _dump_thread_stack(self, target_thread_id: int, idle_seconds: float) -> str | None:
+        frame = sys._current_frames().get(target_thread_id)
+        if frame is None:
+            logger.warning(
+                f'[Watchdog] Script loop thread {target_thread_id} idle for {idle_seconds:.1f}s, '
+                'but frame is unavailable'
+            )
+            return None
+        stack_text = ''.join(traceback.format_stack(frame))
+        logger.error(
+            f'[Watchdog] Script loop thread {target_thread_id} has had no progress '
+            f'for {idle_seconds:.1f}s:\n{stack_text}'
+        )
+        return stack_text
+
+    def _watchdog_loop(self, target_thread_id: int, stop_event: threading.Event | None = None) -> None:
+        event = self._watchdog_stop_event if stop_event is None else stop_event
+        last_dump_at = 0.0
+        while not event.wait(self._watchdog_poll_seconds):
+            if self._watchdog_sleeping:
+                continue
+            now = time.monotonic()
+            idle = now - self._get_watchdog_last_activity()
+            if idle >= self._watchdog_interval and (now - last_dump_at) >= self._watchdog_interval:
+                self._dump_thread_stack(target_thread_id, idle)
+                last_dump_at = now
+
+    def _start_watchdog(self, target_thread_id: int | None = None) -> None:
+        old_thread = self._watchdog_thread
+        if old_thread is not None and old_thread.is_alive():
+            self._watchdog_stop_event.set()
+            old_thread.join(timeout=1.0)
+        stop_event = threading.Event()
+        self._watchdog_stop_event = stop_event
+        self._touch_watchdog_heartbeat()
+        tid = threading.get_ident() if target_thread_id is None else target_thread_id
+        self._watchdog_thread = Thread(
+            target=self._watchdog_loop,
+            args=(tid, stop_event),
+            name=f'Script_watchdog_{self.config_name}',
+            daemon=True,
+        )
+        self._watchdog_thread.start()
+
+    def _stop_watchdog(self) -> None:
+        self._watchdog_stop_event.set()
+
     def wait_until(self, future):
         """
         Wait until a specific time.
@@ -322,22 +393,28 @@ class Script:
         """
         future = future + timedelta(seconds=1)
         self.config.start_watching()
-        while 1:
-            if datetime.now() > future:
-                return True
-            # if self.stop_event is not None:
-            #     if self.stop_event.is_set():
-            #         logger.info("Update event detected")
-            #         logger.info(f"[{self.config_name}] exited. Reason: Update")
-            #         exit(0)
+        self._watchdog_sleeping = True
+        try:
+            while 1:
+                self._touch_watchdog_heartbeat()
+                if datetime.now() > future:
+                    return True
+                # if self.stop_event is not None:
+                #     if self.stop_event.is_set():
+                #         logger.info("Update event detected")
+                #         logger.info(f"[{self.config_name}] exited. Reason: Update")
+                #         exit(0)
 
-            time.sleep(5)
+                time.sleep(5)
 
-            cooperation = self.__dict__.get('_cooperation')
-            if cooperation is not None and cooperation.requested():
-                return False
-            if self.config.should_reload():
-                return False
+                cooperation = self.__dict__.get('_cooperation')
+                if cooperation is not None and cooperation.requested():
+                    return False
+                if self.config.should_reload():
+                    return False
+        finally:
+            self._watchdog_sleeping = False
+            self._touch_watchdog_heartbeat()
 
     @staticmethod
     def _in_sleep_window(t, start, end) -> bool:
@@ -621,139 +698,143 @@ class Script:
             )
         start_day = date.today()
         logger.info(f'Start scheduler loop: {self.config_name}')
+        self._start_watchdog(threading.get_ident())
         self._cooperation = Cooperation(self.config_name)
-        self._cooperation.start()
-        if self.resource_precache_enable:
-            logger.info('Resource precache enabled: warming up OCR model')
-            try:
-                get_ocr_client().warmup()
-            except Exception as exc:
-                logger.exception(exc)
-                raise ScriptError('OCR model resource precache failed') from exc
-            logger.info('Resource precache completed; scheduler tasks can start')
-        self.config.model.running_task = ''
-        self._active_seconds_today = 0
-        self._active_date = date.today()
-        self._rest_until = None
+        try:
+            self._cooperation.start()
+            if self.resource_precache_enable:
+                logger.info('Resource precache enabled: warming up OCR model')
+                try:
+                    get_ocr_client().warmup()
+                except Exception as exc:
+                    logger.exception(exc)
+                    raise ScriptError('OCR model resource precache failed') from exc
+                logger.info('Resource precache completed; scheduler tasks can start')
+            self.config.model.running_task = ''
+            self._active_seconds_today = 0
+            self._active_date = date.today()
+            self._rest_until = None
 
-        # Update GUI 防呆, 读取设置并立刻显示后台模拟器到前台
-        if not self.config.script.device.run_background_only and IS_WINDOWS:
-            from module.device.platform2.platform_windows import minimize_by_name, show_window_by_name
-            target_window_name = self.config.script.device.handle  # 在这里输入你的具体窗口名称
-            if self.config.script.device.emulator_window_minimize:
-                minimize_by_name(target_window_name)
-                logger.info(f'重新显示: {target_window_name}')
-            else:
-                show_window_by_name(target_window_name)
-                
-        while 1:
-            if date.today() > start_day:
-                log_retention_days = getattr(
-                    self.config.script.optimization, 'log_retention_days', 14
-                )
-                with _log_switch_lock:
-                    logger.set_file_logger(
-                        self.config_name,
-                        do_cleanup=True,
-                        keep_days=log_retention_days,
+            # Update GUI 防呆, 读取设置并立刻显示后台模拟器到前台
+            if not self.config.script.device.run_background_only and IS_WINDOWS:
+                from module.device.platform2.platform_windows import minimize_by_name, show_window_by_name
+                target_window_name = self.config.script.device.handle  # 在这里输入你的具体窗口名称
+                if self.config.script.device.emulator_window_minimize:
+                    minimize_by_name(target_window_name)
+                    logger.info(f'重新显示: {target_window_name}')
+                else:
+                    show_window_by_name(target_window_name)
+
+            while 1:
+                self._touch_watchdog_heartbeat()
+                if date.today() > start_day:
+                    log_retention_days = getattr(
+                        self.config.script.optimization, 'log_retention_days', 14
                     )
-                start_day = date.today()
+                    with _log_switch_lock:
+                        logger.set_file_logger(
+                            self.config_name,
+                            do_cleanup=True,
+                            keep_days=log_retention_days,
+                        )
+                    start_day = date.today()
 
-            task = ""
-            try:
-                # Get task
-                task = 'Restart' if self._error_restart_pending else self.get_next_task()
-                # Skip first restart
-                if self.is_first_task and task == 'Restart' and not self._error_restart_pending:
-                    logger.info('Skip task `Restart` at scheduler start')
-                    self.config.task_delay(task='Restart', success=True, server=True)
+                task = ""
+                try:
+                    # Get task
+                    task = 'Restart' if self._error_restart_pending else self.get_next_task()
+                    # Skip first restart
+                    if self.is_first_task and task == 'Restart' and not self._error_restart_pending:
+                        logger.info('Skip task `Restart` at scheduler start')
+                        self.config.task_delay(task='Restart', success=True, server=True)
+                        del_cached_property(self, 'config')
+                        continue
+                    decision = self.runtime.prepare_task_execution(task)
+                except Exception as e:
+                    self._handle_task_exception(e, task)
+                    # 本轮 prepare 失败,重新调度
                     del_cached_property(self, 'config')
                     continue
-                decision = self.runtime.prepare_task_execution(task)
-            except Exception as e:
-                self._handle_task_exception(e, task)
-                # 本轮 prepare 失败,重新调度
-                del_cached_property(self, 'config')
-                continue
 
-            if decision == ScriptRuntimeDecision.RESCHEDULE:
-                logger.info(f'Runtime preparation for `{task}` requested reschedule, reload config and retry scheduling')
-                del_cached_property(self, 'config')
-                continue
-            if decision == ScriptRuntimeDecision.FAILED:
-                logger.warning(f'Runtime preparation for `{task}` failed, reload config and retry scheduling')
-                del_cached_property(self, 'config')
-                continue
+                if decision == ScriptRuntimeDecision.RESCHEDULE:
+                    logger.info(f'Runtime preparation for `{task}` requested reschedule, reload config and retry scheduling')
+                    del_cached_property(self, 'config')
+                    continue
+                if decision == ScriptRuntimeDecision.FAILED:
+                    logger.warning(f'Runtime preparation for `{task}` failed, reload config and retry scheduling')
+                    del_cached_property(self, 'config')
+                    continue
 
-            # Run
-            logger.info(f'Scheduler: Start task `{task}`')
-            self.device.stuck_record_clear()
-            self.device.click_record_clear()
-            logger.hr(task, level=0)
-            self.config.model.running_task = task
-            self._cooperation.publish(task)
-            _task_start = datetime.now()
-            RuleScatter.begin_task(task)
-            try:
-                success = self.run(inflection.camelize(task))
-            finally:
-                RuleScatter.end_task(task)
-                self._cooperation.publish('')
-                self._cooperation.finish(task)
-                peers = getattr(self.config, '_cooperation_peers', None) or {}
-                peers.pop(task, None)
-                self._clear_running_task()
-            logger.info(f'Scheduler: End task `{task}`')
-            self.is_first_task = False
-            if task == 'Restart' and success:
-                self._error_restart_pending = False
-            if self._active_date != date.today():
-                self._active_date = date.today()
-                self._active_seconds_today = 0
-            self._active_seconds_today += (datetime.now() - _task_start).total_seconds()
+                # Run
+                logger.info(f'Scheduler: Start task `{task}`')
+                self.device.stuck_record_clear()
+                self.device.click_record_clear()
+                logger.hr(task, level=0)
+                self.config.model.running_task = task
+                self._cooperation.publish(task)
+                _task_start = datetime.now()
+                RuleScatter.begin_task(task)
+                try:
+                    success = self.run(inflection.camelize(task))
+                finally:
+                    RuleScatter.end_task(task)
+                    self._cooperation.publish('')
+                    self._cooperation.finish(task)
+                    peers = getattr(self.config, '_cooperation_peers', None) or {}
+                    peers.pop(task, None)
+                    self._clear_running_task()
+                logger.info(f'Scheduler: End task `{task}`')
+                self.is_first_task = False
+                if task == 'Restart' and success:
+                    self._error_restart_pending = False
+                if self._active_date != date.today():
+                    self._active_date = date.today()
+                    self._active_seconds_today = 0
+                self._active_seconds_today += (datetime.now() - _task_start).total_seconds()
 
-            outcome = self.last_task_runtime_outcome or {}
-            if outcome.get('status') in ('cooperation_waiting', 'cooperation_failed'):
-                # A missing/busy partner is a scheduling outcome, not a game recovery failure.
-                del_cached_property(self, 'config')
-                continue
+                outcome = self.last_task_runtime_outcome or {}
+                if outcome.get('status') in ('cooperation_waiting', 'cooperation_failed'):
+                    # A missing/busy partner is a scheduling outcome, not a game recovery failure.
+                    del_cached_property(self, 'config')
+                    continue
 
-            # Check failures
-            # failed = deep_get(self.failure_record, keys=task, default=0)
-            failed = self.failure_record[task] if task in self.failure_record else 0
-            failed = 0 if success else failed + 1
-            # deep_set(self.failure_record, keys=task, value=failed)
-            self.failure_record[task] = failed
-            if failed > self.config.model.restart.restart_config.error_restart_limit:
-                logger.critical(f"Task `{task}` failed again after recovery.")
-                logger.critical("Possible reason #1: You haven't used it correctly. "
-                                "Please read the help text of the options.")
-                logger.critical("Possible reason #2: There is a problem with this task. "
-                                "Please contact developers or try to fix it yourself.")
-                logger.critical('Request human takeover')
-                # 恢复后再次失败时停止脚本。
-                self.config.notifier.push(
-                    title=f'{I18n.trans_zh_cn(task)}{task}',
-                    content=f"<{self.config_name}> 任务恢复后再次失败，脚本已停止，请上线查看"
-                )
-                # 关闭模拟器
-                if self.config.script.error.error_repeated:
-                    self.device.emulator_stop()
-                self._clear_running_task()
-                exit(1)
+                # Check failures
+                # failed = deep_get(self.failure_record, keys=task, default=0)
+                failed = self.failure_record[task] if task in self.failure_record else 0
+                failed = 0 if success else failed + 1
+                # deep_set(self.failure_record, keys=task, value=failed)
+                self.failure_record[task] = failed
+                if failed > self.config.model.restart.restart_config.error_restart_limit:
+                    logger.critical(f"Task `{task}` failed again after recovery.")
+                    logger.critical("Possible reason #1: You haven't used it correctly. "
+                                    "Please read the help text of the options.")
+                    logger.critical("Possible reason #2: There is a problem with this task. "
+                                    "Please contact developers or try to fix it yourself.")
+                    logger.critical('Request human takeover')
+                    # 恢复后再次失败时停止脚本。
+                    self.config.notifier.push(
+                        title=f'{I18n.trans_zh_cn(task)}{task}',
+                        content=f"<{self.config_name}> 任务恢复后再次失败，脚本已停止，请上线查看"
+                    )
+                    # 关闭模拟器
+                    if self.config.script.error.error_repeated:
+                        self.device.emulator_stop()
+                    self._clear_running_task()
+                    exit(1)
 
-            if success:
-                del_cached_property(self, 'config')
-                continue
-            elif self.config.script.error.handle_error:
-                # self.config.task_delay(success=False)
-                del_cached_property(self, 'config')
-                # self.checker.check_now()
-                continue
-            else:
-                break
-
-        self._cooperation.close()
+                if success:
+                    del_cached_property(self, 'config')
+                    continue
+                elif self.config.script.error.handle_error:
+                    # self.config.task_delay(success=False)
+                    del_cached_property(self, 'config')
+                    # self.checker.check_now()
+                    continue
+                else:
+                    break
+        finally:
+            self._stop_watchdog()
+            self._cooperation.close()
 
     def _clear_running_task(self) -> None:
         """清空当前运行任务标记，避免异常退出后轮询持续误报运行中。"""
@@ -848,20 +929,69 @@ class Script:
             self.device.stuck_record_clear()
             self.device.click_record_clear()
             if e.reconnect:
+                from tasks.Component.GeneralBattle.assets import GeneralBattleAssets
                 from tasks.Component.Login.service import LoginService
                 from tasks.Restart.assets import RestartAssets
                 login = LoginService(config=self.config, device=self.device)
+                in_game_markers = (
+                    login.I_CHECK_MAIN,
+                    login.I_MAIN_GOTO_SHIKIGAMI_RECORDS,
+                    login.I_MAIN_GOTO_SHIKIGAMI_RECORDS_TRIAL,
+                    login.I_LOGIN_SCROOLL_CLOSE,
+                    login.I_LOGIN_SCROOLL_CLOSE_DECADE,
+                    login.I_LOGIN_SCROOLL_OPEN,
+                    login.I_LOGIN_SCROOLL_OPEN_DECADE,
+                    login.I_CHECK_EXPLORATION,
+                    login.I_CHECK_TOWN,
+                    login.I_CHECK_CHESS,
+                    login.I_CHECK_CHESS_BATTLE,
+                    GeneralBattleAssets.I_EXIT,
+                    GeneralBattleAssets.I_PREPARE_HIGHLIGHT,
+                    GeneralBattleAssets.I_WIN,
+                    GeneralBattleAssets.I_FALSE,
+                    GeneralBattleAssets.I_REWARD,
+                )
                 deadline = time.monotonic() + 30
+                reconnected_in_game = False
+                clear_clicked = False
+                prompts_gone_since: float | None = None
                 try:
                     while True:
                         self.device.screenshot()
-                        if login.appear(RestartAssets.I_LOGIN_8):
+                        if any(login.appear(marker) for marker in in_game_markers):
+                            logger.info('Network reconnect returned directly to game UI')
+                            reconnected_in_game = True
                             break
-                        if time.monotonic() >= deadline:
+                        if (
+                            login.appear(RestartAssets.I_LOGIN_8)
+                            or login.ocr_appear(login.O_LOGIN_ENTER_GAME)
+                            or login.ocr_appear(login.O_LOGIN_ENTER_GAME_OLD)
+                        ):
+                            break
+                        now = time.monotonic()
+                        if login.appear_then_click(login.I_CLIENT_CLEAR, interval=1):
+                            clear_clicked = True
+                            prompts_gone_since = None
+                        elif clear_clicked:
+                            if (
+                                login.appear(login.I_NETWORK_ERROR)
+                                or login.appear(login.I_CLIENT_CLEAR)
+                            ):
+                                prompts_gone_since = None
+                            else:
+                                if prompts_gone_since is None:
+                                    prompts_gone_since = now
+                                elif now - prompts_gone_since >= 4.0:
+                                    logger.info(
+                                        'Network error prompts cleared for 4s after clicking client clear; '
+                                        'handing over to login'
+                                    )
+                                    break
+                        if now >= deadline:
                             raise GameStuckError('Network reconnect did not reach login page within 30 seconds')
-                        login.appear_then_click(login.I_CLIENT_CLEAR, interval=1)
                         self.device.sleep(0.25)
-                    login.app_handle_login()
+                    if not reconnected_in_game:
+                        login.app_handle_login()
                 except Exception as recovery_error:
                     logger.warning(f'Network reconnect failed: {recovery_error}')
                     self._request_error_restart(command)

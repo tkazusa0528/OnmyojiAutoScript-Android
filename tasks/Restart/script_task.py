@@ -88,7 +88,12 @@ class ScriptTask(BaseTask):
             return
 
         logger.info('Recovery branch: game process alive but in background -> bring to foreground')
-        self.app_start()
+        self.device.app_start()
+        if not self.device.wait_app_start_ready():
+            logger.warning('Bring to foreground timed out waiting for app ready -> fallback to full restart')
+            self.app_restart()
+            return
+        LoginService(config=self.config, device=self.device).app_handle_login()
 
     def _desktop_start_and_login(self) -> None:
         """桌面模式：启动客户端并登录，起不来就就地重建，不把异常抛给调度器。

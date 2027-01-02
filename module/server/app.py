@@ -91,6 +91,9 @@ if (oasx_web_dir / "index.html").exists():
     app.mount("/gui", _NoCacheStaticFiles(directory=str(oasx_web_dir), html=True), name="oasx_web")
 
 
+RELOAD_ALAS_PATH = Path(__file__).resolve().parents[2] / 'config' / 'reloadalas'
+
+
 async def on_startup():
     """
     app.state 的生命周期在定义app的时候就有了
@@ -99,8 +102,30 @@ async def on_startup():
     ensure_api_logger()
     web_gui_updater.start_background_check()
     logger.info('OAS web service startup done')
-    if app.state.script_instances:
-        await mm.restart_processes(app.state.script_instances)
+
+    reload_instances: list[str] = []
+    if RELOAD_ALAS_PATH.exists():
+        try:
+            raw_lines = RELOAD_ALAS_PATH.read_text(encoding='utf-8').splitlines()
+        except Exception as exc:
+            logger.warning(f'Failed to read {RELOAD_ALAS_PATH}: {exc}')
+            raw_lines = []
+        finally:
+            try:
+                RELOAD_ALAS_PATH.unlink(missing_ok=True)
+            except Exception as exc:
+                logger.warning(f'Failed to remove {RELOAD_ALAS_PATH}: {exc}')
+        available = set(mm.all_script_files())
+        for line in raw_lines:
+            name = line.strip()
+            if not name or name == 'template' or name not in available:
+                continue
+            reload_instances.append(name)
+
+    configured_instances = list(getattr(app.state, 'script_instances', None) or [])
+    merged_instances = list(dict.fromkeys([*configured_instances, *reload_instances]))
+    if merged_instances:
+        await mm.restart_processes(merged_instances)
 
 
 async def on_shutdown():

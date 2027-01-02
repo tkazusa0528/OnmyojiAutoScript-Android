@@ -17,10 +17,12 @@ class NormalClimbAct:
     """体力、门票、首领和百体四种爬塔战斗。"""
 
     CLIMB_OCR_REDIRECT_AFTER_CORRECTIONS = 5
+    CLIMB_OCR_ZERO_REDIRECT_AFTER_CORRECTIONS = 2
     PASS_AUTO_FEED_FIND_TIMEOUT = 4
     PASS_AUTO_FEED_SKIP_TIMEOUT = 60
     PASS_AUTO_FEED_STOP_TIMEOUT = 15
     PASS_SWITCH_SOUL_RECORDS_TIMEOUT = 60
+    MAX_AUTO_FEED_RETRY = 4
 
     def setup_climb_pages(self):
         page_act = self.navigator.resolve_page(pages.page_act)
@@ -162,8 +164,13 @@ class NormalClimbAct:
         #         'Climb ticket selector is empty; skip all pass modes'
         #     )
         #     return 0
+        raw_remain = self.O_REMAIN_PASS.ocr_digit(self.device.image)
+        stable_zero = self._confirm_climb_zero_count(
+            'pass', raw_remain, self.O_REMAIN_PASS.ocr_digit
+        )
         return self._update_climb_consumable_count(
-            'pass', self.O_REMAIN_PASS.ocr_digit(self.device.image))
+            'pass', raw_remain, stable_zero=stable_zero
+        )
 
     def _run_climb_branch(self, action_type: str, pass_mode: str = None):
         logger.hr(f'Start climb type: {action_type}', 2)
@@ -219,6 +226,7 @@ class NormalClimbAct:
                     return
                 continue
             if current_page in (pages.page_battle_prepare, pages.page_battle):
+                self._reset_climb_consumable_snapshot(action_type)
                 self.run_general_battle(
                     self.battle_config(action_type),
                     battle_key=f'activity_{action_type}',
@@ -490,8 +498,45 @@ class NormalClimbAct:
             )
         return raw_count
 
+    def _reset_climb_consumable_snapshot(self, action_type: str) -> None:
+        """跳过开火快照直接进入战斗时重置对应资源缓存，避免过期余量误上修。"""
+        targets = ('ap_pass', 'penta_pass') if action_type == 'ap' else (action_type,)
+        for name in targets:
+            self.climb_consumable_count[name] = -1
+            self.climb_pending_consumption[name] = 0
+            self.climb_ocr_correction_rounds[name] = 0
+        logger.info(
+            f'Reset climb consumable snapshot after direct battle entry: '
+            f'action_type={action_type}, targets={targets}'
+        )
+
+    def _confirm_climb_zero_count(
+            self,
+            name: str,
+            raw_count: int,
+            reader,
+    ) -> bool:
+        """当 OCR 读到 0 且可能触发上修时复核一帧，确认稳定为 0 票。"""
+        if raw_count != 0:
+            return False
+        previous_count = self.climb_consumable_count[name]
+        expected_consumption = self.climb_pending_consumption[name]
+        expected_count = max(previous_count - expected_consumption, 0)
+        if previous_count < 0 or expected_count <= 0:
+            return True
+        time.sleep(0.15)
+        self.screenshot()
+        recheck = reader(self.device.image)
+        if recheck == 0:
+            logger.info(
+                f'Climb {name} OCR stably confirmed 0 '
+                f'(previous={previous_count}, expected={expected_count})'
+            )
+            return True
+        return False
+
     def _update_climb_consumable_count(
-            self, name: str, raw_count: int
+            self, name: str, raw_count: int, *, stable_zero: bool = False
     ) -> int:
         """用公共修复器更新一种爬塔资源，并消费其待确认快照。"""
         previous_count = self.climb_consumable_count[name]
@@ -502,33 +547,47 @@ class NormalClimbAct:
             and expected_consumption > 0
             and raw_count < expected_count
         )
-        if correction_required:
-            correction_rounds = self.climb_ocr_correction_rounds[name] + 1
-            self.climb_ocr_correction_rounds[name] = correction_rounds
-        else:
+        if raw_count == 0 and stable_zero:
             correction_rounds = 0
             self.climb_ocr_correction_rounds[name] = 0
-
-        if (
-            correction_required
-            and correction_rounds
-            >= self.CLIMB_OCR_REDIRECT_AFTER_CORRECTIONS
-        ):
-            remain = max(raw_count, 0)
-            self.climb_ocr_correction_rounds[name] = 0
-            logger.warning(
-                f'Climb {name} OCR stayed abnormal for '
-                f'{correction_rounds} rounds; redirect cached count: '
-                f'previous={previous_count}, raw={raw_count}, '
-                f'expected={expected_count}'
+            remain = 0
+            logger.info(
+                f'Climb {name} count stably confirmed 0; '
+                f'skip upward correction (previous={previous_count}, '
+                f'expected={expected_count})'
             )
         else:
-            remain = self._normalize_climb_consumable_count(
-                name=name,
-                raw_count=raw_count,
-                previous_count=previous_count,
-                expected_consumption=expected_consumption,
+            if correction_required:
+                correction_rounds = self.climb_ocr_correction_rounds[name] + 1
+                self.climb_ocr_correction_rounds[name] = correction_rounds
+            else:
+                correction_rounds = 0
+                self.climb_ocr_correction_rounds[name] = 0
+
+            redirect_threshold = (
+                self.CLIMB_OCR_ZERO_REDIRECT_AFTER_CORRECTIONS
+                if raw_count == 0
+                else self.CLIMB_OCR_REDIRECT_AFTER_CORRECTIONS
             )
+            if (
+                correction_required
+                and correction_rounds >= redirect_threshold
+            ):
+                remain = max(raw_count, 0)
+                self.climb_ocr_correction_rounds[name] = 0
+                logger.warning(
+                    f'Climb {name} OCR stayed abnormal for '
+                    f'{correction_rounds} rounds; redirect cached count: '
+                    f'previous={previous_count}, raw={raw_count}, '
+                    f'expected={expected_count}'
+                )
+            else:
+                remain = self._normalize_climb_consumable_count(
+                    name=name,
+                    raw_count=raw_count,
+                    previous_count=previous_count,
+                    expected_consumption=expected_consumption,
+                )
         self.climb_consumable_count[name] = remain
         self.climb_pending_consumption[name] = 0
         logger.info(
@@ -603,7 +662,32 @@ class NormalClimbAct:
                         'Pass auto feed skipped non-battle page; '
                         'fallback to original fire button flow'
                     )
+                    self.screenshot()
+                    if self.appear(self.I_TO_RECORDS):
+                        self._sync_pass_count_after_auto_feed()
+                        required = self._climb_resource_consumption('pass')
+                        if self.climb_consumable_count['pass'] < required:
+                            logger.info(
+                                'Climb pass resource exhausted after auto feed: '
+                                f'remain={self.climb_consumable_count["pass"]}, '
+                                f'required={required}'
+                            )
+                            return False
         return self._enter_climb_battle_by_fire(action_type)
+
+    def _sync_pass_count_after_auto_feed(self) -> int:
+        """挂饼跳过非战斗页后重新同步门票余量，避免下一场少算消耗。"""
+        self.screenshot()
+        refreshed = max(self.O_REMAIN_PASS.ocr_digit(self.device.image), 0)
+        previous = self.climb_consumable_count['pass']
+        self.climb_consumable_count['pass'] = refreshed
+        self.climb_pending_consumption['pass'] = 0
+        self.climb_ocr_correction_rounds['pass'] = 0
+        logger.info(
+            f'Sync climb pass count after auto feed: '
+            f'previous={previous} -> refreshed={refreshed}'
+        )
+        return refreshed
 
     def _enter_pass_auto_feed_battle(self) -> bool | None:
         """点击挂饼跳过非战斗页；按钮不存在返回 None，恢复门票页返回 False。"""
@@ -622,6 +706,7 @@ class NormalClimbAct:
             return None
 
         skip_timer = Timer(self.PASS_AUTO_FEED_SKIP_TIMEOUT).start()
+        retry_count = 0
         while not skip_timer.reached():
             self.screenshot()
             if self.appear(self.I_TO_RECORDS):
@@ -635,8 +720,20 @@ class NormalClimbAct:
             if self.appear_then_click(self.I_UI_CONFIRM_SAMLL, interval=1) or \
                     self.appear_then_click(self.I_UI_CONFIRM, interval=1):
                 continue
-            if self.appear_then_click(self.I_PASS_AUTO_FEED, interval=1):
-                logger.info('Pass auto feed button still visible; retry click')
+            if self.appear(self.I_PASS_AUTO_FEED):
+                if retry_count >= self.MAX_AUTO_FEED_RETRY:
+                    logger.warning(
+                        f'Pass auto feed retry reached limit '
+                        f'({retry_count}/{self.MAX_AUTO_FEED_RETRY}); '
+                        'stop blind clicking and raise GameStuckError'
+                    )
+                    raise GameStuckError('CLIMB_PASS_AUTO_FEED retry limit reached')
+                if self.appear_then_click(self.I_PASS_AUTO_FEED, interval=2.0):
+                    retry_count += 1
+                    logger.info(
+                        'Pass auto feed button still visible; retry click '
+                        f'({retry_count}/{self.MAX_AUTO_FEED_RETRY})'
+                    )
         raise GameStuckError(
             'Pass normal page did not reappear after auto feed within '
             f'{self.PASS_AUTO_FEED_SKIP_TIMEOUT}s'
@@ -745,24 +842,38 @@ class NormalClimbAct:
         self.screenshot()
         if action_type == 'pass':
             raw_remain = self.O_REMAIN_PASS.ocr_digit(self.device.image)
+            stable_zero = self._confirm_climb_zero_count(
+                'pass', raw_remain, self.O_REMAIN_PASS.ocr_digit
+            )
         elif action_type == 'ap':
             raw_ap_pass = self.O_REMAIN_AP_PASS.ocr_digit(
                 self.device.image
             )
+            stable_zero = self._confirm_climb_zero_count(
+                'ap_pass', raw_ap_pass, self.O_REMAIN_AP_PASS.ocr_digit
+            )
         elif action_type == 'boss':
             _, raw_remain, _ = self.O_REMAIN_BOSS.ocr_digit_counter(self.device.image)
+            stable_zero = self._confirm_climb_zero_count(
+                'boss',
+                raw_remain,
+                lambda image: self.O_REMAIN_BOSS.ocr_digit_counter(image)[1],
+            )
         else:
             raw_remain = self.O_REMAIN_AP100.ocr_digit(self.device.image)
+            stable_zero = self._confirm_climb_zero_count(
+                action_type, raw_remain, self.O_REMAIN_AP100.ocr_digit
+            )
 
         remain = None
         if action_type != 'ap':
             remain = self._update_climb_consumable_count(
-                action_type, raw_remain
+                action_type, raw_remain, stable_zero=stable_zero
             )
         ap_pass_remain = None
         if action_type == 'ap':
             ap_pass_remain = self._update_climb_consumable_count(
-                'ap_pass', raw_ap_pass
+                'ap_pass', raw_ap_pass, stable_zero=stable_zero
             )
         required = (
             self._climb_resource_consumption(action_type)
