@@ -114,6 +114,8 @@
   "external_trigger_window_minutes_help": "收到外部通知后在该时间窗内无视固定运行时间，保持短间隔重试直至刷出福利寮",
   "external_trigger_preempt": "外部通知直接插队",
   "external_trigger_preempt_help": "收到外部通知时若正在执行其他常规战斗任务，在当前这一局结算后安全让出并立即插队执行福利寮",
+  "clear_external_trigger": "清除外部触发信号",
+  "clear_external_trigger_help": "开启后立即清空当前待执行或未过期的外部福利寮触发信号并自动恢复为关闭",
   "demon_retreat_time_help": "若指定时间未开启则在1小时内按照调度器失败间隔时间不断重试",
   "friend_list": "好友列表",
   "invite_friend_list_help": "填写被邀请的好友名称, 多个好友换行写",

@@ -409,5 +409,7 @@
   "external_trigger_window_minutes": "External Trigger Window (min)",
   "external_trigger_window_minutes_help": "Retry interval window after an external trigger, ignoring fixed dokan_run_time until a welfare guild is found.",
   "external_trigger_preempt": "Preempt Current Battle",
-  "external_trigger_preempt_help": "Safely yield after the current battle round settles and immediately prioritize WelfareDokan when an external trigger arrives."
+  "external_trigger_preempt_help": "Safely yield after the current battle round settles and immediately prioritize WelfareDokan when an external trigger arrives.",
+  "clear_external_trigger": "Clear External Trigger Signal",
+  "clear_external_trigger_help": "Immediately clears any pending external WelfareDokan trigger signal and resets this switch to off."
 }

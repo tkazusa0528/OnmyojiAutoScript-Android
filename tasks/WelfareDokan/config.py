@@ -31,6 +31,8 @@ class WelfareDokanConfig(BaseModel):
     external_trigger_window_minutes: int = Field(default=30, description='external_trigger_window_minutes_help')
     # 收到外部触发通知时，若正在执行其他常规战斗任务，是否在单局结算后安全软抢占直接插队
     external_trigger_preempt: bool = Field(default=True, description='external_trigger_preempt_help')
+    # 一次性清除当前残留的外部触发信号，开启后立即清空并自动复位为关闭
+    clear_external_trigger: bool = Field(default=False, description='clear_external_trigger_help')
 
 
 class WelfareProgress(BaseModel):

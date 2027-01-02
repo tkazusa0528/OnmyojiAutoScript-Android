@@ -553,7 +553,12 @@ class Script:
                         'enable WelfareDokan to resume it, or clear welfare_dokan.welfare_progress to drop it'
                     )
                     self._welfare_pause_warned = True
-            from module.server.welfare_trigger import get_pending_target_time, is_trigger_due
+            from module.server.welfare_trigger import clear_trigger, get_pending_target_time, is_trigger_due
+            if getattr(self.config.welfare_dokan.dokan_config, 'clear_external_trigger', False):
+                clear_trigger(self.config_name)
+                self.config.welfare_dokan.dokan_config.clear_external_trigger = False
+                self.config.save()
+                logger.info('Cleared external WelfareDokan trigger signal via clear_external_trigger flag')
             if is_trigger_due(self.config_name):
                 if not welfare_task_enabled(self.config):
                     self.config.welfare_dokan.scheduler.enable = True

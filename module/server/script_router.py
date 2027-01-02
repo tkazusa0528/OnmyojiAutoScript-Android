@@ -377,6 +377,16 @@ async def script_task(script_name: str, task: str, group: str, argument: str, ty
     except Exception as e:
         # 类型不正确
         raise HTTPException(status_code=400, detail=f'Argument type error: {e}')
+    if (
+        convert_to_underscore(task) == 'welfare_dokan'
+        and group == 'dokan_config'
+        and argument == 'clear_external_trigger'
+        and value is True
+    ):
+        from module.server.welfare_trigger import clear_trigger
+        clear_trigger(script_name)
+        logger.info(f'[{script_name}] cleared external WelfareDokan trigger signal via task setting')
+        return mm.config_cache(script_name).model.script_set_arg(task, group, argument, False)
     return mm.config_cache(script_name).model.script_set_arg(task, group, argument, value)
 
 
